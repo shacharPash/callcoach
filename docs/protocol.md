@@ -137,7 +137,7 @@ The app shows the first missing side as an orange line at the top of the panel a
 
 ## Pausing
 
-`set_paused` with `on` true: both sides are replaced by silence of the same length before anything uses them, so `me.wav` and `them.wav` stay in step and nothing is transcribed, sent to the model or measured. The sentences still open are dropped. While paused, `me_voice` is false and the call does not end for its silence; the 5 minutes with no speech count again from the moment it goes on. Each change is a row `{"kind": "paused", "on", "t"}` in `lines.jsonl` and a note in `transcript.md` ("מכאן ההקלטה מושהית", "מכאן ההקלטה ממשיכה"); the summary, the follow-up and the recap list the paused times, and their rules say nothing was recorded then.
+`set_paused` with `on` true: both sides are replaced by silence of the same length before anything uses them, so `me.wav` and `them.wav` stay in step and nothing is transcribed, sent to the model or measured. The sentences still open are dropped. While paused, `me_voice` is false and the call does not end for its silence; the 15 minutes with no speech count again from the moment it goes on. Each change is a row `{"kind": "paused", "on", "t"}` in `lines.jsonl` and a note in `transcript.md` ("מכאן ההקלטה מושהית", "מכאן ההקלטה ממשיכה"); the summary, the follow-up and the recap list the paused times, and their rules say nothing was recorded then.
 
 ## Terms I know
 
@@ -159,7 +159,7 @@ Under the status line the panel has a row of five chips, each on or off: "תמל
 | `source` | no | banner | an audio source could not start or stop |
 | `no_sources` | yes | banner | no audio source started |
 | `engine` | yes | banner | the engine loop failed |
-| `auto_stop` | yes | note in the summary window | no speech for 5 minutes |
+| `auto_stop` | yes | note in the summary window | no speech for 15 minutes |
 | `recording_stopped` | no | banner, stays | disk full or write error; transcription continues |
 | `transcript_stopped` | no | banner | transcript file write failed; lines are still shown |
 | `transcription_start_failed` | no | banner | whisper servers could not start; the call records only |

@@ -194,6 +194,10 @@ def test_the_last_words_of_the_call_are_kept(tmp_path):
     assert len((tmp_path / "call" / "lines.jsonl").read_text(encoding="utf-8").splitlines()) == 2
 
 
+def test_a_call_ends_by_itself_only_after_a_quarter_of_an_hour_with_no_speech():
+    assert CallEngine.__init__.__kwdefaults__["auto_stop_seconds"] == 15 * 60
+
+
 def test_regular_speech_does_not_auto_stop(tmp_path):
     me = (tone(0.4, 4000) + quiet(0.8)) * 4
     engine, out = make_engine(tmp_path, me, quiet(4.8), FakeTranscriber(), realtime=True, auto_stop_seconds=2.5)

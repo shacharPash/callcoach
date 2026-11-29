@@ -55,12 +55,13 @@ today (live Whisper during the call, the final pass after it).
 
 - A call that started on its own stops when the app it started for has neither used the mic nor played sound for 5
   seconds (CallRec's `END_GRACE`), with no summary. The end notification is today's ("ההקלטה נשמרה").
-- The engine's own stop after 5 minutes with no speech stays, for every call (CallRec's is 15 minutes of no sound;
-  CallCoach keeps its own).
+- The engine's own stop after 15 minutes with no speech stays, for every call, as long as CallRec's 15 minutes of no
+  sound (it was 5 minutes until 2026-11-29: a stop for silence keeps a new automatic call from starting until the call
+  app lets go, so 5 quiet minutes in a waiting room or over a shared document lost the rest of the call).
 - A call he started by hand never stops because a call app ended, as in CallRec.
-- After a call stopped by hand, or by the 5 minutes with no speech, while a call app is still on: no new automatic
+- After a call stopped by hand, or by the 15 minutes with no speech, while a call app is still on: no new automatic
   call until no call app uses the mic or plays sound (CallRec's "paused"). This keeps a stop from being undone 3 seconds
-  later, and a silent waiting room from making a new folder every 5 minutes.
+  later, and a silent waiting room from making a new folder every 15 minutes.
 - After the engine fell in the middle of a call: today's recovery runs (the recording is finished in its folder and a
   notification says so). If the call app is still on, a new automatic call starts for the rest of the call, in a new
   folder.

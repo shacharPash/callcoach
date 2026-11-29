@@ -28,6 +28,7 @@ from callcoach.transcriber import Transcriber, TranscriptionDown
 
 STATUS_DEFAULTS = {"agent": "off", "level": "normal", "visible": True}
 ME_VOICE_S = 1.0
+AUTO_STOP_S = 15 * 60.0  # as CallRec: a waiting room or a document read together is quiet for minutes
 
 
 def _name(source) -> str:
@@ -38,7 +39,7 @@ class CallEngine:
     def __init__(self, *, folder: Path, sources: list, transcriber: Transcriber, emitter: Emitter,
                  new_vad: Callable[[], Callable[[bytes], bool]], start_lang: str = "he",
                  clock: Callable[[], float] = time.time, workers: int = 4,
-                 auto_stop_seconds: float = 300.0, status_every: float = 1.0,
+                 auto_stop_seconds: float = AUTO_STOP_S, status_every: float = 1.0,
                  status_extra: Callable[[], dict] | None = None, echo_threshold: float | None = 0.65,
                  echo_check: Callable[[], bool] = lambda: True, echo_gate_db: float | None = GATE_MARGIN_DB,
                  glossary: tuple[str, ...] = (),
@@ -134,7 +135,7 @@ class CallEngine:
         """While the recording is paused, both sides are silence of the same length before anything else, so
         nothing is recorded, transcribed or sent, and the call does not end for the silence. Each change is a note in
         the transcript; the sentences still open when it pauses are dropped (by the loop, which owns the
-        segmenters), and the 5 minutes with no speech count again from the moment it goes on."""
+        segmenters), and the 15 minutes with no speech count again from the moment it goes on."""
         with self._lock:
             if on == self.paused or self._closing:
                 return

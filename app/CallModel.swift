@@ -19,7 +19,7 @@ var errorTitles: [String: String] {
         "source": L("מקור שמע לא עלה", "An audio source did not start"),
         "no_sources": L("אין מקור שמע, השיחה הסתיימה", "No audio source, the call ended"),
         "engine": L("המנוע נכשל, השיחה הסתיימה", "The engine failed, the call ended"),
-        "auto_stop": L("אין דיבור כבר 5 דקות, השיחה הסתיימה", "No speech for 5 minutes, the call ended"),
+        "auto_stop": L("אין דיבור כבר 15 דקות, השיחה הסתיימה", "No speech for 15 minutes, the call ended"),
         "recording_stopped": L("ההקלטה נעצרה (אולי הדיסק מלא). התמלול ממשיך",
                                "Recording stopped (the disk may be full). Transcription continues"),
         "transcript_stopped": L("קובץ התמלול נעצר. השורות עדיין מוצגות", "The transcript file stopped. Lines are still shown"),
@@ -1502,7 +1502,7 @@ extension SelfCheck {
         expect(model.goalProgress == "3 מתוך 3", "goal progress \(model.goalProgress)", &p)
         LanguageStore.shared.lang = .en
         expect(model.goalProgress == "3 of 3", "English goal progress \(model.goalProgress)", &p)
-        expect(errorTitles["auto_stop"] == "No speech for 5 minutes, the call ended", "English error title", &p)
+        expect(errorTitles["auto_stop"] == "No speech for 15 minutes, the call ended", "English error title", &p)
         expect(errorTitles.values.allSatisfy { $0.unicodeScalars.allSatisfy { !(0x0590...0x05FF).contains($0.value) } },
                "every error title has English", &p)
         var english = CallModel()
