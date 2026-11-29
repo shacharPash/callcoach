@@ -24,6 +24,7 @@ struct HomeView: View {
     @ViewState private var mic = Permissions.microphone
     @ViewState private var hasMic = true
     @Environment(\.layoutDirection) private var direction
+    @ObservedObject private var finals = FinalWatch.shared
 
     static let mostBriefs = 3
     static let mostCalls = 5
@@ -270,6 +271,7 @@ struct HomeView: View {
                 Text(TextDirection.marked(call.title)).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Text(mark + CallLibrary.datedLine(call, now: now)).font(.system(size: 11)).foregroundStyle(.secondary)
                     .monospacedDigit()
+                if finals.improving(call.folder) { ImprovingLabel(text: FinalWatch.rowText, size: 11) }
             }
             if Self.needsSummary(call) {
                 SummaryMaker(call: call, state: state, done: actions.reload).controlSize(.small)

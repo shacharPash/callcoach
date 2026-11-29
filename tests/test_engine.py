@@ -15,6 +15,15 @@ from callcoach.recorder import needs_recovery
 from callcoach.sources import FileSource
 from callcoach.transcriber import DownTranscriber, TranscriptionDown
 
+@pytest.fixture(autouse=True)
+def switch_on_one_detection(monkeypatch):
+    """These tests feed one segment per language; the two-in-a-row rule is covered in test_language.py."""
+    import functools
+
+    import callcoach.engine
+    from callcoach.language import LanguageRouter
+    monkeypatch.setattr(callcoach.engine, "LanguageRouter", functools.partial(LanguageRouter, needed=1))
+
 pytestmark = pytest.mark.skipif(not has_ffmpeg(), reason="ffmpeg not installed")
 
 TEXT = {4000: "שלום לכולם", 8000: "מה שלומכם היום", 12000: "hello everyone"}

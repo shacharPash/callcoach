@@ -217,6 +217,7 @@ struct CallPage: View {
     @ViewState private var failure: String?
     @FocusState private var focused: Bool
     @Environment(\.layoutDirection) private var direction
+    @ObservedObject private var finals = FinalWatch.shared
 
     init(call: CallEntry, player: CallPlayer, state: AppState, refresh: Int = 0, renamed: @escaping () -> Void = {},
          brief: String? = nil, openBrief: @escaping () -> Void = {}, followUp: (() -> Void)? = nil) {
@@ -242,6 +243,7 @@ struct CallPage: View {
                 Text(joined).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
             }
             if let failure { DirectedText(failure, size: 12).foregroundStyle(.orange) }
+            if improving { ImprovingLabel(text: FinalWatch.pageText).padding(.top, 6) }
             if call.hasAudio { PlayerBar(player: player).padding(.top, 10) }
             Picker(L("תצוגה", "View"), selection: $tab) {
                 ForEach(inReadingOrder(Tab.shown(names: names.count)), id: \.self) { Text($0.label(names: names.count)).tag($0) }
@@ -261,12 +263,15 @@ struct CallPage: View {
             }
         }
         .padding(20)
-        .task(id: "\(call.id) \(refresh)") {
+        .task(id: "\(call.id) \(refresh) \(improving)") {
             lines = CallTranscript.load(call.folder)
             names = NewNames.load(call.folder)
             if tab == .names && names.isEmpty { tab = .summary }
         }
     }
+
+    /// The final pass is still writing this call's transcript; when it is done the transcript is read again.
+    private var improving: Bool { finals.improving(call.folder) }
 
     @ViewBuilder private var header: some View {
         if editing {

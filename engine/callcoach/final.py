@@ -6,14 +6,15 @@ sometimes skips a sentence.
 
 The live lines stay in lines.live.jsonl. lines.jsonl gets the final ones beside the call's marks and notes, so the call
 page, transcript.md, a summary or follow-up written later and the copy for the export folder all read them. Each stretch
-of a side keeps the language its live lines had, but a few words heard in another language than most of that side's stay
-in the side's language. It runs in a process of its own after the call, waits while another call is recording, and
+of a side gets its language from Whisper's large model, asked about every WINDOW_S of it in turn, as CallRec does: the
+live pass tells the language from far shorter pieces with a small model and gets it wrong too often. It runs in a process of its own after the call, waits while another call is recording, and
 changes nothing when it fails. A call whose mic still had the other side in it (no echo cancellation) keeps its live
 lines, which were checked for echo as they came. Where the other side was talking, a line of mine is kept only where the
 live pass heard me too, so echo that the live checks dropped stays out. A live line of LANG_WORDS words or more where
 the final pass found nothing on its side stays as it was."""
 from __future__ import annotations
 
+import array
 import json
 import os
 import subprocess
@@ -38,8 +39,10 @@ JOIN_MAX_S = 40.0
 ECHO_WINDOW_S = 2.0
 LIVE_NEAR_S = 1.0  # a line of mine this close to one of my live lines was heard live too
 LANG_WORDS = 4  # a shorter live line ("Thank you.", "Mm-hmm") is too short to tell its language
-SWITCH_WORDS = 12  # fewer words heard in another language than the side's own are more often misheard than spoken
 WAIT_S = 20.0
+WINDOW_S = 30.0  # what Whisper hears at once, so each language check uses all of it
+SURE = 0.8  # a window in another language than the side's counts only this sure, and only two in a row
+QUIET = 0.003  # a window no louder than this (RMS of full scale) has nobody talking in it and is not asked
 
 
 @dataclass(frozen=True)
@@ -87,30 +90,53 @@ def most_words(lines: list[dict], default: str) -> str:
     return max(sorted(words), key=words.get) if words else default
 
 
-def runs(lines: list[dict], started: float, duration: float, default: str) -> list[tuple[float, float, str]]:
-    """One side's stretches of one language, in seconds from the start of the recording: each change of language
-    between its live lines of LANG_WORDS words or more is put halfway between them. Such lines in another language
-    than most of the side's words make a stretch of their own only with SWITCH_WORDS words between them; fewer stay
-    in the side's language. A side with no such lines is one stretch in `default`."""
-    main = most_words(lines, default)
-    groups: list[list[tuple[float, float, str, int]]] = []
-    for span in sorted((e["t_start"] - started, e["speech_end"] - started, e["lang"], len(e["text"].split()))
-                       for e in lines if len(e["text"].split()) >= LANG_WORDS):
-        if groups and groups[-1][-1][2] == span[2]:
-            groups[-1].append(span)
+def loud(pcm: bytes) -> bool:
+    a = array.array("h")
+    a.frombytes(pcm[:len(pcm) // 2 * 2])
+    xs = a[::8]
+    return bool(xs) and (sum(x * x for x in xs) / len(xs)) ** 0.5 / 32768 > QUIET
+
+
+def detected_runs(pcm: bytes, duration: float, detect: Callable[[bytes], dict[str, float] | None],
+                  default: str) -> list[tuple[float, float, str]]:
+    """One side's stretches of one language, from Whisper's language check on each WINDOW_S of its audio in turn.
+    The side's language is the one most windows were in; a window counts for the other one only when Whisper is
+    SURE of it, and only two such windows in a row make a stretch in it. A quiet window, or one in a language other
+    than Hebrew or English, takes the language before it."""
+    starts = [i * WINDOW_S for i in range(int(duration // WINDOW_S) + 1) if i * WINDOW_S < duration - 5] or [0.0]
+    votes: list[tuple[str | None, float]] = []
+    for i, st in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else duration
+        chunk = pcm[int(st * RATE) * SAMPLE_BYTES:int(min(end, st + WINDOW_S) * RATE) * SAMPLE_BYTES]
+        probs = detect(chunk) if loud(chunk) else None
+        lang = max(probs, key=probs.get) if probs else None
+        votes.append((lang, probs[lang]) if lang in ("he", "en") else (None, 0.0))
+    counted = [lang for lang, _ in votes if lang]
+    main = max(("he", "en"), key=lambda l: (counted.count(l), l == default)) if counted else default
+    labels = [lang if lang and (lang == main or p >= SURE) else None for lang, p in votes]
+    for i, lang in enumerate(labels):
+        if lang is None:
+            labels[i] = labels[i - 1] if i else main
+    i = 0
+    while i < len(labels):
+        j = i
+        while j < len(labels) and labels[j] == labels[i]:
+            j += 1
+        if labels[i] != main and j - i < 2:
+            labels[i:j] = [main] * (j - i)
+        i = j
+    out: list[list] = []
+    for i, (st, lang) in enumerate(zip(starts, labels)):
+        end = starts[i + 1] if i + 1 < len(starts) else duration
+        if out and out[-1][2] == lang:
+            out[-1][1] = end
         else:
-            groups.append([span])
-    spans = [(s, e, lang if lang == main or sum(g[3] for g in group) >= SWITCH_WORDS else main)
-             for group in groups for s, e, lang, _ in group]
-    if not spans:
-        return [(0.0, duration, default)]
-    out = [[0.0, duration, spans[0][2]]]
-    for (_, end, lang), (start, _, nxt) in zip(spans, spans[1:]):
-        if nxt != lang:
-            cut = min(max((end + start) / 2, out[-1][0]), duration)
-            out[-1][1] = cut
-            out.append([cut, duration, nxt])
+            out.append([st, end, lang])
     return [(a, b, lang) for a, b, lang in out if b > a]
+
+
+def lang_at(stretches: list[tuple[float, float, str]], t: float) -> str | None:
+    return next((lang for a, b, lang in stretches if a <= t < b), stretches[-1][2] if stretches else None)
 
 
 def pieces(stretches: list[tuple[float, float, str]], spans: list[tuple[float, float]],
@@ -193,6 +219,19 @@ class Servers:
             self.lang = lang
         return WhisperClient(self.server.url, timeout=timeout)
 
+    def detector(self, timeout: float = 120.0):
+        """The large multilingual model with no language set, for language checks."""
+        from callcoach.whisper import WhisperClient, WhisperServer
+
+        if self.lang != "detect":
+            self.stop()
+            self.server = WhisperServer("final-detect", model_path("en"), binary=tool("whisper-server"),
+                                        log_dir=self.log_dir, run_dir=RUN_DIR)
+            self.server.start()
+            self.server.wait_ready()
+            self.lang = "detect"
+        return WhisperClient(self.server.url, timeout=timeout)
+
     def stop(self) -> None:
         if self.server:
             self.server.stop()
@@ -230,6 +269,7 @@ def final_pass(folder: Path, data: Path, *, servers=None, read_channel: Callable
     servers = servers or Servers(folder / "logs")
     t0 = clock()
     segments = []
+    stretches: dict[str, list[tuple[float, float, str]]] = {}
     try:
         work = []
         for index, channel in enumerate(CHANNELS):
@@ -237,8 +277,9 @@ def final_pass(folder: Path, data: Path, *, servers=None, read_channel: Callable
             duration = len(pcm) / SAMPLE_BYTES / RATE
             mine = [e for e in lines if e.get("channel") == channel]
             spans = [(e["t_start"] - started, e["speech_end"] - started) for e in mine]
-            stretches = runs(mine, started, duration, most_words(mine, default))
-            work += [(lang, a, b, channel, pcm) for a, b, lang in pieces(stretches, spans)]
+            stretches[channel] = detected_runs(pcm, duration, lambda chunk: detect_with(servers, chunk, busy, sleep),
+                                               most_words(mine, default))
+            work += [(lang, a, b, channel, pcm) for a, b, lang in pieces(stretches[channel], spans)]
         for lang, a, b, channel, pcm in sorted(work, key=lambda w: (w[0] != default, w[0], w[3], w[1])):
             while busy():
                 servers.stop()
@@ -256,7 +297,7 @@ def final_pass(folder: Path, data: Path, *, servers=None, read_channel: Callable
     theirs = [(s, e, t) for s, e, ch, _, t in segments if ch == THEM]
     heard = [(e["t_start"] - started, e["speech_end"] - started) for e in lines if e.get("channel") == ME]
     segments = [seg for seg in segments if seg[2] != ME or _mine(seg[0], seg[1], seg[4], theirs, heard)]
-    joined = sorted(join(segments) + skipped(lines, segments, started))
+    joined = sorted(join(segments) + skipped(lines, segments, started, stretches))
     final = [Line(n, n, ch, lang, text, started + a, started + b, started + b)
              for n, (a, b, ch, lang, text) in enumerate(joined, 1)]
     if lines and not final:
@@ -269,18 +310,34 @@ def final_pass(folder: Path, data: Path, *, servers=None, read_channel: Callable
     return FinalResult(True, lines=len(final))
 
 
-def skipped(lines: list[dict], segments: list[tuple[float, float, str, str, str]],
-            started: float) -> list[tuple[float, float, str, str, str]]:
+def skipped(lines: list[dict], segments: list[tuple[float, float, str, str, str]], started: float,
+            stretches: dict[str, list[tuple[float, float, str]]] | None = None) -> list[tuple[float, float, str, str, str]]:
     """The live lines of LANG_WORDS words or more with no final segment of their side at the same time: speech the
-    final pass did not hear (its voice detection is not the live one), kept as the live pass heard it."""
+    final pass did not hear (its voice detection is not the live one), kept as the live pass heard it. One in another
+    language than the final pass found there is dropped: heard in the wrong language, its text is not what was said."""
     out = []
     for e in lines:
         if len(e["text"].split()) < LANG_WORDS:
             continue
         a, b = e["t_start"] - started, e["speech_end"] - started
+        found = lang_at((stretches or {}).get(e["channel"], []), (a + b) / 2)
+        if found and found != e["lang"]:
+            continue
         if not any(ch == e["channel"] and s < b and t > a for s, t, ch, _, _ in segments):
             out.append((a, b, e["channel"], e["lang"], " ".join(e["text"].split())))
     return out
+
+
+def detect_with(servers, chunk: bytes, busy: Callable[[], bool], sleep: Callable[[float], None]) -> dict[str, float] | None:
+    """Whisper's language probabilities for a chunk, once no other call records; nothing when these servers cannot
+    check languages."""
+    detector = getattr(servers, "detector", None)
+    if not detector:
+        return None
+    while busy():
+        servers.stop()
+        sleep(WAIT_S)
+    return detector().detect(chunk)
 
 
 def _mine(a: float, b: float, text: str, theirs: list[tuple[float, float, str]],
@@ -299,13 +356,14 @@ def _replace(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def mark(run_dir: Path, pid: int) -> None:
+def mark(run_dir: Path, pid: int, folder: Path | None = None) -> None:
     """final-PID.json in run_dir while the final pass in process PID runs: the app does not update CallCoach under
-    it. The start time tells this process from a later one the system gives the same pid. A mark that cannot be
-    written leaves the final pass as it was."""
+    it, and shows that the transcript of that call is still being improved. The start time tells this process from a
+    later one the system gives the same pid. A mark that cannot be written leaves the final pass as it was."""
     try:
         run_dir.mkdir(parents=True, exist_ok=True)
-        (run_dir / f"final-{pid}.json").write_text(json.dumps({"pid": pid, "start": process_start(pid)}))
+        fields = {"pid": pid, "start": process_start(pid), **({"call": str(folder)} if folder else {})}
+        (run_dir / f"final-{pid}.json").write_text(json.dumps(fields))
     except OSError:
         pass
 
@@ -316,7 +374,7 @@ def finish_call(folder: Path, data: Path, run_dir: Path = RUN_DIR) -> FinalResul
     from callcoach.export import export_and_mark, export_root
     from callcoach.store import render, update_meta
 
-    mark(run_dir, os.getpid())
+    mark(run_dir, os.getpid(), folder)
     try:
         result = final_pass(folder, data)
         if result.ok:
@@ -344,4 +402,4 @@ def spawn(folder: Path, data: Path, run_dir: Path = RUN_DIR) -> None:
     with open(log_dir / "final.log", "ab") as log:
         proc = subprocess.Popen([sys.executable, "-m", "callcoach", "final", "--call", str(folder), "--data", str(data)],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-    mark(run_dir, proc.pid)
+    mark(run_dir, proc.pid, folder)

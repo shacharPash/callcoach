@@ -137,19 +137,26 @@ enum Updater {
     struct FinalMark: Decodable {
         let pid: Int32
         let start: String?
+        /// The folder of the call whose transcript it improves; marks from before 0.3.0 have none.
+        let call: String?
     }
 
     /// The final transcript of a call that ended is still being written: a final-PID.json names a process that runs
     /// and started when the file says (a later process the system gave the same pid is not it). The pull and setup.sh
     /// would change the engine under it, so the update waits for it as for a call.
     static func finalRunning(in dir: URL = runDir, startOf: (Int32) -> String? = processStart) -> Bool {
+        !runningFinals(in: dir, startOf: startOf).isEmpty
+    }
+
+    /// The final passes that run now, by the call folder each names ("" for a mark that names none).
+    static func runningFinals(in dir: URL = runDir, startOf: (Int32) -> String? = processStart) -> [String] {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        return files.contains { file in
+        return files.compactMap { file in
             guard file.lastPathComponent.hasPrefix("final-"), file.pathExtension == "json",
                   let data = try? Data(contentsOf: file), let mark = try? JSONDecoder().decode(FinalMark.self, from: data),
-                  mark.pid > 0, kill(mark.pid, 0) == 0 || errno == EPERM else { return false }
-            guard let start = mark.start, let now = startOf(mark.pid) else { return true }
-            return now == start
+                  mark.pid > 0, kill(mark.pid, 0) == 0 || errno == EPERM else { return nil }
+            if let start = mark.start, let now = startOf(mark.pid), now != start { return nil }
+            return mark.call.map { URL(fileURLWithPath: $0).standardizedFileURL.path } ?? ""
         }
     }
 
@@ -319,7 +326,7 @@ enum Updater {
         try? FileManager.default.createDirectory(at: marks, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: marks) }
         let mark = { (pid: Int32, start: String?) in
-            let json = #"{"pid": \#(pid), "start": \#(start.map { "\"\($0)\"" } ?? "null")}"#
+            let json = #"{"pid": \#(pid), "start": \#(start.map { "\"\($0)\"" } ?? "null"), "call": "/calls/a/../b"}"#
             try? json.write(to: marks.appendingPathComponent("final-\(pid).json"), atomically: true, encoding: .utf8)
         }
         try? "{}".write(to: marks.appendingPathComponent("update-result.json"), atomically: true, encoding: .utf8)
@@ -331,6 +338,7 @@ enum Updater {
         expect(!finalRunning(in: marks, startOf: { _ in "S" }), "a final pass that ended is not waited for", &p)
         mark(getpid(), "S")
         expect(finalRunning(in: marks, startOf: { _ in "S" }), "a final pass that runs is waited for", &p)
+        expect(runningFinals(in: marks, startOf: { _ in "S" }) == ["/calls/b"], "a running final pass names its call", &p)
         expect(!finalRunning(in: marks, startOf: { _ in "T" }), "another process with its pid is not it", &p)
         mark(getpid(), nil)
         expect(finalRunning(in: marks, startOf: { _ in nil }), "with no start time a running pid counts", &p)

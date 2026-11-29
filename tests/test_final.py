@@ -1,3 +1,4 @@
+import array
 import json
 import os
 
@@ -5,7 +6,7 @@ import pytest
 
 from callcoach import final
 from callcoach.config import RATE, SAMPLE_BYTES
-from callcoach.final import echo_free, final_pass, join, pieces, runs
+from callcoach.final import detected_runs, echo_free, final_pass, join, pieces, skipped
 
 STARTED = 1000.0
 
@@ -62,37 +63,64 @@ def lines_of(folder):
     return [json.loads(l) for l in (folder / "lines.jsonl").read_text().splitlines()]
 
 
-def test_each_side_keeps_the_language_of_its_live_lines_changing_halfway_between_them():
-    lines = [line(1, "me", "he", "שלום לכולם מה נשמע", 1, 3),
-             line(2, "me", "he", "אני רוצה להציג לכם היום את הצוות החדש שלנו", 3.5, 5),
-             line(3, "me", "en", "hello and welcome to all of you", 9, 11),
-             line(4, "me", "en", "thank you for having me here today", 12, 14), line(5, "me", "en", "ok", 20, 21)]
-    assert runs(lines, STARTED, 60.0, "he") == [(0.0, 7.0, "he"), (7.0, 60.0, "en")]
-    assert runs([], STARTED, 60.0, "en") == [(0.0, 60.0, "en")]
+def loud_audio(seconds):
+    """PCM loud enough everywhere to be asked about."""
+    return array.array("h", [3000, -3000] * (int(seconds * RATE) // 2)).tobytes()
 
 
-def test_a_few_words_heard_in_another_language_stay_in_the_language_of_the_side():
-    he = [line(1, "them", "he", "אז מה אתם אומרים על זה", 1, 3), line(3, "them", "he", "בסדר אז נתקדם עם זה", 20, 23)]
-    heard_as_english = line(2, "them", "en", "we can do it later today", 9, 11)
-    assert runs([he[0], heard_as_english, he[1]], STARTED, 60.0, "he") == [(0.0, 60.0, "he")]
-    first = [line(1, "me", "en", "so we can start now", 1, 3), line(2, "me", "en", "yes I think so", 4, 6),
-             line(3, "me", "he", "טוב אז בואו נתחיל עם הנושא הראשון שלנו להיום", 9, 12),
-             line(4, "me", "he", "ואחרי זה נעבור על מה שנשאר מהשבוע שעבר", 13, 16)]
-    assert runs(first, STARTED, 60.0, "he") == [(0.0, 60.0, "he")]
+def checker(answers):
+    """A language check that answers each window in turn and counts how often it was asked."""
+    asked = []
+
+    def detect(chunk):
+        asked.append(len(chunk))
+        return answers[len(asked) - 1]
+    detect.asked = asked
+    return detect
 
 
-def test_a_few_words_heard_as_hebrew_on_an_english_side_stay_english():
-    lines = [line(1, "them", "en", "so the plan for this quarter is pretty simple", 1, 4),
-             line(2, "them", "he", "כן אז בוא נעשה", 6, 7),
-             line(3, "them", "en", "we ship the first part and then measure it", 9, 12)]
-    assert runs(lines, STARTED, 60.0, "he") == [(0.0, 60.0, "en")]
+HE, EN = {"he": 0.95, "en": 0.03}, {"en": 0.9, "he": 0.05}
 
 
-def test_a_short_live_line_does_not_change_the_language():
-    lines = [line(1, "them", "he", "אז מה אתם אומרים על זה", 1, 3), line(2, "them", "en", "Thank you.", 9, 10),
-             line(3, "them", "en", "Mm-hmm", 20, 21), line(4, "them", "he", "בסדר אז נתקדם עם זה", 30, 33)]
-    assert runs(lines, STARTED, 60.0, "en") == [(0.0, 60.0, "he")]
-    assert runs(lines[1:3], STARTED, 60.0, "he") == [(0.0, 60.0, "he")]
+def test_every_window_of_a_side_is_checked_in_turn_and_a_hebrew_call_is_one_stretch():
+    detect = checker([HE, HE, {"en": 0.6, "he": 0.3}, HE])
+    assert detected_runs(loud_audio(120), 120.0, detect, "he") == [(0.0, 120.0, "he")]
+    assert detect.asked == [int(30 * RATE) * SAMPLE_BYTES] * 4
+
+
+def test_one_window_heard_as_english_stays_in_the_language_of_the_side():
+    assert detected_runs(loud_audio(150), 150.0, checker([HE, HE, EN, HE, HE]), "he") == [(0.0, 150.0, "he")]
+
+
+def test_two_sure_windows_in_a_row_make_a_stretch_in_the_other_language():
+    runs = detected_runs(loud_audio(180), 180.0, checker([HE, HE, EN, EN, HE, HE]), "he")
+    assert runs == [(0.0, 60.0, "he"), (60.0, 120.0, "en"), (120.0, 180.0, "he")]
+
+
+def test_unsure_windows_do_not_switch():
+    unsure = {"en": 0.7, "he": 0.2}
+    assert detected_runs(loud_audio(120), 120.0, checker([HE, unsure, unsure, HE]), "he") == [(0.0, 120.0, "he")]
+
+
+def test_the_side_takes_the_language_most_windows_were_in():
+    assert detected_runs(loud_audio(120), 120.0, checker([EN, EN, EN, HE]), "he") == [(0.0, 120.0, "en")]
+
+
+def test_quiet_windows_are_not_asked_and_a_side_with_no_answer_keeps_its_default():
+    detect = checker([])
+    assert detected_runs(bytes(int(90 * RATE) * SAMPLE_BYTES), 90.0, detect, "en") == [(0.0, 90.0, "en")]
+    assert detect.asked == []
+    assert detected_runs(loud_audio(60), 60.0, lambda chunk: None, "he") == [(0.0, 60.0, "he")]
+
+
+def test_the_last_short_bit_joins_the_window_before_it():
+    assert detected_runs(loud_audio(63), 63.0, checker([HE, HE]), "he") == [(0.0, 63.0, "he")]
+
+
+def test_a_live_line_the_final_pass_missed_is_dropped_when_heard_in_another_language():
+    lines = [line(1, "them", "en", "Ket Kerem, Kerem Lerauter.", 5, 8), line(2, "them", "he", "אז מה אתם אומרים על זה", 20, 23)]
+    kept = skipped(lines, [], STARTED, {"them": [(0.0, 60.0, "he")]})
+    assert [t for *_, t in kept] == ["אז מה אתם אומרים על זה"]
 
 
 def test_a_side_is_sent_turn_by_turn_with_a_little_audio_around_each():
@@ -206,7 +234,8 @@ def test_a_final_pass_started_after_a_call_leaves_a_mark_with_its_process(tmp_pa
     monkeypatch.setattr(final, "process_start", lambda pid: f"started {pid}")
     run = tmp_path / "run"
     final.spawn(tmp_path / "call", tmp_path, run_dir=run)
-    assert json.loads((run / "final-4242.json").read_text()) == {"pid": 4242, "start": "started 4242"}
+    assert json.loads((run / "final-4242.json").read_text()) == {"pid": 4242, "start": "started 4242",
+                                                                "call": str(tmp_path / "call")}
 
 
 def test_the_final_pass_takes_its_mark_away_when_it_ends_even_when_it_fails(tmp_path, monkeypatch):

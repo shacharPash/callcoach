@@ -32,6 +32,7 @@ enum SelfCheck {
         ("auto record", autoChecks),
         ("silent side", SilentSide.checks),
         ("updates", Updater.checks),
+        ("final transcript", FinalWatch.checks),
     ]
 
     static func run(root: URL) -> Bool {
