@@ -4,13 +4,14 @@ the live pieces of about 8 s, so a word cut at the edge of a piece comes out who
 follow each other are joined into one. A turn is at most one Whisper window (PIECE_S): in a longer piece Whisper
 sometimes skips a sentence.
 
-The live lines stay in lines.live.jsonl. lines.jsonl gets the final ones beside the call's marks and notes, so the
-call page, transcript.md, a summary or follow-up written later and the copy for the export folder all read them. Each
-stretch of a side keeps the language its live lines had. It runs in a process of its own after the call, waits while
-another call is recording, and changes nothing when it fails. A call whose mic still had the other side in it (no
-echo cancellation) keeps its live lines, which were checked for echo as they came. Where the other side was talking, a
-line of mine is kept only where the live pass heard me too, so echo that the live checks dropped stays out. A live line
-of LANG_WORDS words or more where the final pass found nothing on its side stays as it was."""
+The live lines stay in lines.live.jsonl. lines.jsonl gets the final ones beside the call's marks and notes, so the call
+page, transcript.md, a summary or follow-up written later and the copy for the export folder all read them. Each stretch
+of a side keeps the language its live lines had, but a few words heard in another language than most of that side's stay
+in the side's language. It runs in a process of its own after the call, waits while another call is recording, and
+changes nothing when it fails. A call whose mic still had the other side in it (no echo cancellation) keeps its live
+lines, which were checked for echo as they came. Where the other side was talking, a line of mine is kept only where the
+live pass heard me too, so echo that the live checks dropped stays out. A live line of LANG_WORDS words or more where
+the final pass found nothing on its side stays as it was."""
 from __future__ import annotations
 
 import json
@@ -36,6 +37,7 @@ JOIN_MAX_S = 40.0
 ECHO_WINDOW_S = 2.0
 LIVE_NEAR_S = 1.0  # a line of mine this close to one of my live lines was heard live too
 LANG_WORDS = 4  # a shorter live line ("Thank you.", "Mm-hmm") is too short to tell its language
+SWITCH_WORDS = 12  # fewer words heard in another language than the side's own are more often misheard than spoken
 WAIT_S = 20.0
 
 
@@ -86,10 +88,19 @@ def most_words(lines: list[dict], default: str) -> str:
 
 def runs(lines: list[dict], started: float, duration: float, default: str) -> list[tuple[float, float, str]]:
     """One side's stretches of one language, in seconds from the start of the recording: each change of language
-    between its live lines of LANG_WORDS words or more is put halfway between them. A side with no such lines is one
-    stretch in `default`."""
-    spans = sorted((e["t_start"] - started, e["speech_end"] - started, e["lang"]) for e in lines
-                   if len(e["text"].split()) >= LANG_WORDS)
+    between its live lines of LANG_WORDS words or more is put halfway between them. Such lines in another language
+    than most of the side's words make a stretch of their own only with SWITCH_WORDS words between them; fewer stay
+    in the side's language. A side with no such lines is one stretch in `default`."""
+    main = most_words(lines, default)
+    groups: list[list[tuple[float, float, str, int]]] = []
+    for span in sorted((e["t_start"] - started, e["speech_end"] - started, e["lang"], len(e["text"].split()))
+                       for e in lines if len(e["text"].split()) >= LANG_WORDS):
+        if groups and groups[-1][-1][2] == span[2]:
+            groups[-1].append(span)
+        else:
+            groups.append([span])
+    spans = [(s, e, lang if lang == main or sum(g[3] for g in group) >= SWITCH_WORDS else main)
+             for group in groups for s, e, lang, _ in group]
     if not spans:
         return [(0.0, duration, default)]
     out = [[0.0, duration, spans[0][2]]]

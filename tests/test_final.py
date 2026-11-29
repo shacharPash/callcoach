@@ -62,10 +62,29 @@ def lines_of(folder):
 
 
 def test_each_side_keeps_the_language_of_its_live_lines_changing_halfway_between_them():
-    lines = [line(1, "me", "he", "שלום לכולם מה נשמע", 1, 3), line(2, "me", "en", "hello and welcome to all", 9, 11),
-             line(3, "me", "en", "ok", 20, 21)]
-    assert runs(lines, STARTED, 60.0, "he") == [(0.0, 6.0, "he"), (6.0, 60.0, "en")]
+    lines = [line(1, "me", "he", "שלום לכולם מה נשמע", 1, 3),
+             line(2, "me", "he", "אני רוצה להציג לכם היום את הצוות החדש שלנו", 3.5, 5),
+             line(3, "me", "en", "hello and welcome to all of you", 9, 11),
+             line(4, "me", "en", "thank you for having me here today", 12, 14), line(5, "me", "en", "ok", 20, 21)]
+    assert runs(lines, STARTED, 60.0, "he") == [(0.0, 7.0, "he"), (7.0, 60.0, "en")]
     assert runs([], STARTED, 60.0, "en") == [(0.0, 60.0, "en")]
+
+
+def test_a_few_words_heard_in_another_language_stay_in_the_language_of_the_side():
+    he = [line(1, "them", "he", "אז מה אתם אומרים על זה", 1, 3), line(3, "them", "he", "בסדר אז נתקדם עם זה", 20, 23)]
+    heard_as_english = line(2, "them", "en", "we can do it later today", 9, 11)
+    assert runs([he[0], heard_as_english, he[1]], STARTED, 60.0, "he") == [(0.0, 60.0, "he")]
+    first = [line(1, "me", "en", "so we can start now", 1, 3), line(2, "me", "en", "yes I think so", 4, 6),
+             line(3, "me", "he", "טוב אז בואו נתחיל עם הנושא הראשון שלנו להיום", 9, 12),
+             line(4, "me", "he", "ואחרי זה נעבור על מה שנשאר מהשבוע שעבר", 13, 16)]
+    assert runs(first, STARTED, 60.0, "he") == [(0.0, 60.0, "he")]
+
+
+def test_a_few_words_heard_as_hebrew_on_an_english_side_stay_english():
+    lines = [line(1, "them", "en", "so the plan for this quarter is pretty simple", 1, 4),
+             line(2, "them", "he", "כן אז בוא נעשה", 6, 7),
+             line(3, "them", "en", "we ship the first part and then measure it", 9, 12)]
+    assert runs(lines, STARTED, 60.0, "he") == [(0.0, 60.0, "en")]
 
 
 def test_a_short_live_line_does_not_change_the_language():
