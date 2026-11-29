@@ -4,10 +4,14 @@ import SwiftUI
 import UserNotifications
 
 enum Paths {
+    /// The clone. setup.sh writes its path to ~/.callcoach/root, so one prebuilt app works wherever the clone is.
     static let root: URL = {
-        if let text = try? String(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/root.txt"),
-                                  encoding: .utf8) {
-            return URL(fileURLWithPath: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let path = ProcessInfo.processInfo.environment["CALLCOACH_ROOT"], !path.isEmpty {
+            return URL(fileURLWithPath: path)
+        }
+        if let text = try? String(contentsOf: tools.appendingPathComponent("root"), encoding: .utf8) {
+            let path = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !path.isEmpty { return URL(fileURLWithPath: path) }
         }
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     }()

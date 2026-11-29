@@ -1,11 +1,18 @@
 #!/bin/bash
 # CallCoach setup: tools, models, the Python environment, the mic helper and the app. Safe to run again.
+# The app comes signed and prebuilt from the release pinned below (tools/install-app.sh, pinned by release.sh).
+# ./setup.sh --build-app builds it from this clone instead, signed with the certificate in the keychain.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 TOOLS="${CALLCOACH_TOOLS:-$HOME/.callcoach}"
 CALLREC="$HOME/.callrec"
 HF="https://huggingface.co"
+APP_VERSION="0.2.0"
+APP_SOURCE=""
+APP_CERT_SHA256="8b94733dc5420aa47696365f8b3dc18bd461d178206ee4cf4886385b3cbc6184"
+APP_ZIP_SHA256=""
+export APP_VERSION APP_CERT_SHA256 APP_ZIP_SHA256
 UV_VERSION="0.13.7"
 UV_URL="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-aarch64-apple-darwin.tar.gz"
 UV_SHA256="81b811b57e4624df7ed3aac148e0359100d9962f3d9dce00aec533dc2e086731"
@@ -20,6 +27,7 @@ MODELS=(
 )
 
 die() { printf 'Error: %s\n' "$1" >&2; exit 1; }
+case "${1:-}" in ""|--build-app) ;; *) die "Usage: ./setup.sh [--build-app]" ;; esac
 step() { printf '\n==> %s\n' "$1"; }
 sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 download() {  # download URL FILE SHA256
@@ -79,10 +87,7 @@ step "Python environment"
 (cd "$ROOT" && uv sync --frozen)
 
 step "CallCoach.app"
-CALLCOACH_BUILD="$TOOLS/build" "$ROOT/app/build.sh"
-mkdir -p "$HOME/Applications"
-rm -rf "$HOME/Applications/CallCoach.app"
-ditto "$TOOLS/build/CallCoach.app" "$HOME/Applications/CallCoach.app"
+"$ROOT/tools/install-app.sh" "$@"
 
 printf '\nCallCoach is set up.\n  Tools: %s\n  App: %s\n' "$TOOLS" "$HOME/Applications/CallCoach.app"
 printf 'Open the app, then add an account from its menu.\n'

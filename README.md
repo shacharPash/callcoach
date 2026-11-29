@@ -31,9 +31,9 @@ cd ~/callcoach
 ./setup.sh
 ```
 
-`setup.sh` installs the tools and models into `~/.callcoach`, builds the microphone helper and the app, and copies `CallCoach.app` into `~/Applications`. It is safe to run again, and it skips what is already there. The app is built on your Mac and signed ad hoc, so Gatekeeper does not block it.
+`setup.sh` installs the tools and models into `~/.callcoach`, builds the microphone helper, and puts `CallCoach.app` into `~/Applications`. It is safe to run again, and it skips what is already there. The app comes prebuilt from the GitHub release that `setup.sh` pins, checked against its SHA-256 and its signing certificate. Every version is signed with the same certificate, so macOS keeps the Microphone and System Audio Recording permissions across updates. `./setup.sh --build-app` builds the app from the clone instead (`SIGN_IDENTITY=-` signs it ad hoc).
 
-The app runs the engine from the folder you cloned into, so keep the clone where it is (or run `./setup.sh` again after moving it).
+The app runs the engine from the folder you cloned into, which `setup.sh` writes to `~/.callcoach/root`, so keep the clone where it is (or run `./setup.sh` again after moving it).
 
 Then:
 
