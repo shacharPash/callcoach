@@ -223,3 +223,13 @@ def test_the_final_pass_takes_its_mark_away_when_it_ends_even_when_it_fails(tmp_
     with pytest.raises(RuntimeError):
         final.finish_call(tmp_path / "call", tmp_path, run_dir=run)
     assert seen == [True] and not mark.exists()
+
+
+def test_a_mark_that_cannot_be_written_leaves_the_final_pass_as_it_was(tmp_path, monkeypatch):
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder")
+    monkeypatch.setattr(final, "final_pass", lambda folder, data: final.FinalResult(True, lines=3))
+    monkeypatch.setattr(final, "process_start", lambda pid: "started")
+    for name in ("render", "export_and_mark"):
+        monkeypatch.setattr(f"callcoach.{'store' if name == 'render' else 'export'}.{name}", lambda *a, **k: None)
+    assert final.finish_call(tmp_path / "call", tmp_path, run_dir=blocked / "run") == final.FinalResult(True, lines=3)

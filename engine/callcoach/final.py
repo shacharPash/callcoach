@@ -301,9 +301,13 @@ def _replace(path: Path, text: str) -> None:
 
 def mark(run_dir: Path, pid: int) -> None:
     """final-PID.json in run_dir while the final pass in process PID runs: the app does not update CallCoach under
-    it. The start time tells this process from a later one the system gives the same pid."""
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / f"final-{pid}.json").write_text(json.dumps({"pid": pid, "start": process_start(pid)}))
+    it. The start time tells this process from a later one the system gives the same pid. A mark that cannot be
+    written leaves the final pass as it was."""
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / f"final-{pid}.json").write_text(json.dumps({"pid": pid, "start": process_start(pid)}))
+    except OSError:
+        pass
 
 
 def finish_call(folder: Path, data: Path, run_dir: Path = RUN_DIR) -> FinalResult:
@@ -325,7 +329,10 @@ def finish_call(folder: Path, data: Path, run_dir: Path = RUN_DIR) -> FinalResul
                 pass
         return result
     finally:
-        (run_dir / f"final-{os.getpid()}.json").unlink(missing_ok=True)
+        try:
+            (run_dir / f"final-{os.getpid()}.json").unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def spawn(folder: Path, data: Path, run_dir: Path = RUN_DIR) -> None:
