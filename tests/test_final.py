@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -195,3 +196,30 @@ def test_a_call_with_echo_in_the_mic_or_no_speech_found_keeps_its_live_lines(tmp
     assert not final_pass(other, other.parents[1], servers=Servers([], []), read_channel=silence(5),
                           busy=lambda: False).ok
     assert (folder / "lines.jsonl").read_text() == before == (other / "lines.jsonl").read_text()
+
+
+def test_a_final_pass_started_after_a_call_leaves_a_mark_with_its_process(tmp_path, monkeypatch):
+    class Started:
+        pid = 4242
+
+    monkeypatch.setattr(final.subprocess, "Popen", lambda *a, **k: Started())
+    monkeypatch.setattr(final, "process_start", lambda pid: f"started {pid}")
+    run = tmp_path / "run"
+    final.spawn(tmp_path / "call", tmp_path, run_dir=run)
+    assert json.loads((run / "final-4242.json").read_text()) == {"pid": 4242, "start": "started 4242"}
+
+
+def test_the_final_pass_takes_its_mark_away_when_it_ends_even_when_it_fails(tmp_path, monkeypatch):
+    run = tmp_path / "run"
+    mark = run / f"final-{os.getpid()}.json"
+    seen = []
+
+    def fails(folder, data):
+        seen.append(mark.exists())
+        raise RuntimeError("whisper fell")
+
+    monkeypatch.setattr(final, "process_start", lambda pid: "started")
+    monkeypatch.setattr(final, "final_pass", fails)
+    with pytest.raises(RuntimeError):
+        final.finish_call(tmp_path / "call", tmp_path, run_dir=run)
+    assert seen == [True] and not mark.exists()

@@ -25,6 +25,7 @@ from typing import Callable
 
 from callcoach.config import RATE, RUN_DIR, SAMPLE_BYTES, model_path, tool
 from callcoach.data import CHANNELS, ME, THEM, Line
+from callcoach.recorder import process_start
 from callcoach.textfilter import clean, repeats
 from callcoach.transcriber import glossary_prompt
 
@@ -298,28 +299,42 @@ def _replace(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def finish_call(folder: Path, data: Path) -> FinalResult:
-    """The final pass, then transcript.md and the export folder's copy again when it changed the lines."""
+def mark(run_dir: Path, pid: int) -> None:
+    """final-PID.json in run_dir while the final pass in process PID runs: the app does not update CallCoach under
+    it. The start time tells this process from a later one the system gives the same pid."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / f"final-{pid}.json").write_text(json.dumps({"pid": pid, "start": process_start(pid)}))
+
+
+def finish_call(folder: Path, data: Path, run_dir: Path = RUN_DIR) -> FinalResult:
+    """The final pass, then transcript.md and the export folder's copy again when it changed the lines; its mark goes
+    when it ends, whatever happened."""
     from callcoach.export import export_and_mark, export_root
     from callcoach.store import render, update_meta
 
-    result = final_pass(folder, data)
-    if result.ok:
-        render(folder)
-        export_and_mark(folder, export_root())
-    else:
-        try:
-            update_meta(folder, final_transcript={"skipped": result.reason})
-        except OSError:
-            pass
-    return result
+    mark(run_dir, os.getpid())
+    try:
+        result = final_pass(folder, data)
+        if result.ok:
+            render(folder)
+            export_and_mark(folder, export_root())
+        else:
+            try:
+                update_meta(folder, final_transcript={"skipped": result.reason})
+            except OSError:
+                pass
+        return result
+    finally:
+        (run_dir / f"final-{os.getpid()}.json").unlink(missing_ok=True)
 
 
-def spawn(folder: Path, data: Path) -> None:
+def spawn(folder: Path, data: Path, run_dir: Path = RUN_DIR) -> None:
     """Starts the final pass of a call that just ended in a process of its own, so the next call can start at once;
-    its output goes to logs/final.log in the call's folder."""
+    its output goes to logs/final.log in the call's folder. Its mark is there from the start, before Python has even
+    loaded it."""
     log_dir = folder / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     with open(log_dir / "final.log", "ab") as log:
-        subprocess.Popen([sys.executable, "-m", "callcoach", "final", "--call", str(folder), "--data", str(data)],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        proc = subprocess.Popen([sys.executable, "-m", "callcoach", "final", "--call", str(folder), "--data", str(data)],
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    mark(run_dir, proc.pid)

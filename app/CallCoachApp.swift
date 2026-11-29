@@ -147,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     var update: Updater.Found?
     var updateNotePending = false
     var updateTimer: Timer?
+    var notePoll: Timer?
     var subscriptions = Set<AnyCancellable>()
 
     init(stream: URL?, speed: Double) {
@@ -312,8 +313,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc func updateFromMenu() { confirmUpdate() }
 
-    /// A call is on or starting: no update now.
-    var busy: Bool { state.inCall || state.starting }
+    /// A call is on or starting, or the final transcript of the last one is still being written: no update now.
+    var busy: Bool { state.inCall || state.starting || Updater.finalRunning() }
+
+    var busyText: String { state.inCall || state.starting ? Updater.inCallText : Updater.finalText }
 
     /// Off the main thread: git talks to GitHub. The menu and the notification follow what it found; `confirm` asks to
     /// update right after, for a click on the notification when the app has only just opened.
@@ -339,7 +342,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             update = found
             switch Updater.notice(found, notified: state.defaults.string(forKey: Updater.notifiedKey), inCall: busy) {
             case .post: postUpdateNote(found)
-            case .later: updateNotePending = true
+            case .later:
+                updateNotePending = true
+                waitToPost()
             case .none: break
             }
         case .upToDate, .off, .notAClone:
@@ -347,6 +352,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             updateNotePending = false
         case .diverged, .failed:
             AppLog.write("update check: \(Updater.describe(outcome))")
+        }
+    }
+
+    /// A notification held back for a call goes out once neither the call nor its final transcript runs; a call's end
+    /// is seen in sync(), the end of its final pass here.
+    func waitToPost() {
+        guard notePoll == nil else { return }
+        notePoll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] timer in
+            guard let self, self.updateNotePending else {
+                timer.invalidate()
+                self?.notePoll = nil
+                return
+            }
+            if !self.busy, let update = self.update { self.postUpdateNote(update) }
         }
     }
 
@@ -360,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// Asks first; changes of your own in the folder stop it before the app quits.
     func confirmUpdate() {
         guard let update else { return }
-        if busy { return alert(Updater.inCallText) }
+        if busy { return alert(busyText) }
         if !Updater.isInstalled(Bundle.main.bundleURL) {
             return alert(Updater.notInstalledText(Bundle.main.bundleURL, root: Paths.root))
         }
@@ -375,7 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         ask.addButton(withTitle: text.cancel)
         ask.window.sharingType = WindowHost.sharing
         guard ask.runModal() == .alertFirstButtonReturn else { return }
-        if busy { return alert(Updater.inCallText) }
+        if busy { return alert(busyText) }
         if let error = Updater.start(root: Paths.root) { return alert(Updater.startFailedText(error)) }
         AppLog.write("update: started, quitting")
         NSApp.terminate(nil)

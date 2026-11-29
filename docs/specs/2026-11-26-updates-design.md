@@ -16,15 +16,16 @@ says when GitHub's `main` has moved on and installs it with one click, the same 
 
 ## Notice
 
-- "עדכן את CallCoach…" at the top of the menu bar menu while an update is there; off during a call.
-- One notification per new `main` (the commit is remembered); during a call it waits for the call to end. A click on
+- "עדכן את CallCoach…" at the top of the menu bar menu while an update is there; off during a call and while the final pass of the last one runs.
+- One notification per new `main` (the commit is remembered); during a call, and while the call's final pass runs, it waits (checked every 15 s after the call). A click on
   it does what the menu item does.
 
 ## Click
 
-- Before anything closes, a message stops it during a call or while one starts, for an app that does not run from
-  `~/Applications` (where setup.sh installs it, and the copy the script opens again), off the main branch, and with
-  changes of your own in tracked files.
+- Before anything closes, a message stops it during a call or while one starts, while the final pass of a call runs
+  (the engine leaves `~/.callcoach/run/final-PID.json` with the process's start time until it ends), for an app that
+  does not run from `~/Applications` (where setup.sh installs it, and the copy the script opens again), off the main
+  branch, and with changes of your own in tracked files.
 - A dialog says the app will close, update and open again, how many changes come in, that it takes a minute or two,
   and that macOS may ask for its two permissions again.
 - The app copies `tools/update.sh` to `~/.callcoach/run` (the pull may replace the file in the clone), starts it in the

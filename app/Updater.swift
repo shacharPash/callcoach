@@ -2,8 +2,8 @@ import Foundation
 
 /// Updates from GitHub, for a clone of the public repo. A minute after the app opens and once a day, `git fetch` in the
 /// clone asks whether GitHub's main has moved on; nothing else is sent. A newer main puts "עדכן את CallCoach…" at the
-/// top of the menu bar menu and posts one notification per new main, never during a call (it waits for the call to
-/// end). A click asks first, then hands over to tools/update.sh and quits: the script pulls (only straight forward,
+/// top of the menu bar menu and posts one notification per new main, never during a call or while the final
+/// transcript of the last one is still being written (it waits for both). A click asks first, then hands over to tools/update.sh and quits: the script pulls (only straight forward,
 /// never over changes of your own), runs ./setup.sh and opens the app again, which says how it went. A folder that is
 /// not a clone of the public repo, such as one with no origin, is never checked. "בדוק עדכונים" turns it all off.
 enum Updater {
@@ -30,7 +30,8 @@ enum Updater {
 
     enum Notice: Equatable { case post, later, none }
 
-    static var resultFile: URL { Paths.tools.appendingPathComponent("run/update-result.json") }
+    static var runDir: URL { Paths.tools.appendingPathComponent("run") }
+    static var resultFile: URL { runDir.appendingPathComponent("update-result.json") }
     static var logFile: URL { Paths.tools.appendingPathComponent("logs/update.log") }
 
     /// On by default.
@@ -132,11 +133,47 @@ enum Updater {
         bundle.resolvingSymlinksInPath().standardizedFileURL.path == installed.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
+    /// What engine/callcoach/final.py leaves in `runDir` as final-PID.json while the final pass of a call runs.
+    struct FinalMark: Decodable {
+        let pid: Int32
+        let start: String?
+    }
+
+    /// The final transcript of a call that ended is still being written: a final-PID.json names a process that runs
+    /// and started when the file says (a later process the system gave the same pid is not it). The pull and setup.sh
+    /// would change the engine under it, so the update waits for it as for a call.
+    static func finalRunning(in dir: URL = runDir, startOf: (Int32) -> String? = processStart) -> Bool {
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return files.contains { file in
+            guard file.lastPathComponent.hasPrefix("final-"), file.pathExtension == "json",
+                  let data = try? Data(contentsOf: file), let mark = try? JSONDecoder().decode(FinalMark.self, from: data),
+                  mark.pid > 0, kill(mark.pid, 0) == 0 || errno == EPERM else { return false }
+            guard let start = mark.start, let now = startOf(mark.pid) else { return true }
+            return now == start
+        }
+    }
+
+    /// When a process started, as ps prints it for the engine (LC_ALL=C, TZ=UTC), so the two compare.
+    static func processStart(_ pid: Int32) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/ps")
+        process.arguments = ["-p", String(pid), "-o", "lstart="]
+        process.environment = ["PATH": "/bin:/usr/bin", "LC_ALL": "C", "TZ": "UTC"]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let text = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.isEmpty ? nil : text
+    }
+
     /// Copies the script out of the clone (the pull may replace it while it runs) and starts it on its own, so it
     /// outlives the app. nil once the script says it is running (it writes RESULT.started first), else what went wrong.
     static func start(root: URL, app: URL = Bundle.main.bundleURL) -> String? {
         let fm = FileManager.default
-        let copy = Paths.tools.appendingPathComponent("run/update.sh")
+        let copy = runDir.appendingPathComponent("update.sh")
         do {
             try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.createDirectory(at: logFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -205,6 +242,11 @@ enum Updater {
         L("אפשר לעדכן אחרי שהשיחה תיגמר.", "You can update once the call ends.")
     }
 
+    static var finalText: String {
+        L("אפשר לעדכן כשהתמלול הסופי של השיחה האחרונה ייגמר. הוא רץ ברקע אחרי כל שיחה.",
+          "You can update once the final transcript of the last call is done. It runs in the background after each call.")
+    }
+
     static func changesText(_ root: URL) -> String {
         L("בתיקייה של CallCoach יש שינויים שלך בקבצים, אז לא עדכנתי. התיקייה:\n\(root.path)",
           "The CallCoach folder has changes of your own, so nothing was updated. The folder:\n\(root.path)")
@@ -262,7 +304,7 @@ enum Updater {
         let steps = ["changes", "diverged", "branch", "fetch", "setup", "restore", "running", "other"]
         let notes = steps.map { resultNote(Result(ok: false, step: $0, from: "a", to: "a"), count: nil) }
             + [resultNote(Result(ok: true, step: "done", from: "a", to: "b"), count: 2), resultNote(Result(ok: true, step: "done", from: "a", to: "a"), count: 0)]
-        let texts = notes.flatMap { [$0.title, $0.body] } + [menuTitle, checkTitle, foundNote.title, foundNote.body, inCallText,
+        let texts = notes.flatMap { [$0.title, $0.body] } + [menuTitle, checkTitle, foundNote.title, foundNote.body, inCallText, finalText,
                                                                changesText(root), startFailedText("x"), branchText(root),
                                                                notInstalledText(installedApp, root: root)]
             + { let c = confirmText(found); return [c.title, c.body, c.update, c.cancel] }()
@@ -273,6 +315,26 @@ enum Updater {
         let apps = URL(fileURLWithPath: "/Users/a/Applications/CallCoach.app")
         expect(isInstalled(URL(fileURLWithPath: "/Users/a/Applications/./CallCoach.app/"), installed: apps)
                && !isInstalled(URL(fileURLWithPath: "/Applications/CallCoach.app"), installed: apps), "only the copy setup.sh installs updates itself", &p)
+        let marks = FileManager.default.temporaryDirectory.appendingPathComponent("callcoach-final-checks-\(getpid())")
+        try? FileManager.default.createDirectory(at: marks, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: marks) }
+        let mark = { (pid: Int32, start: String?) in
+            let json = #"{"pid": \#(pid), "start": \#(start.map { "\"\($0)\"" } ?? "null")}"#
+            try? json.write(to: marks.appendingPathComponent("final-\(pid).json"), atomically: true, encoding: .utf8)
+        }
+        try? "{}".write(to: marks.appendingPathComponent("update-result.json"), atomically: true, encoding: .utf8)
+        expect(!finalRunning(in: marks), "no final pass, nothing to wait for", &p)
+        let gone = Process()
+        gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        if (try? gone.run()) != nil { gone.waitUntilExit(); mark(gone.processIdentifier, "S") }
+        mark(0, nil)
+        expect(!finalRunning(in: marks, startOf: { _ in "S" }), "a final pass that ended is not waited for", &p)
+        mark(getpid(), "S")
+        expect(finalRunning(in: marks, startOf: { _ in "S" }), "a final pass that runs is waited for", &p)
+        expect(!finalRunning(in: marks, startOf: { _ in "T" }), "another process with its pid is not it", &p)
+        mark(getpid(), nil)
+        expect(finalRunning(in: marks, startOf: { _ in nil }), "with no start time a running pid counts", &p)
+        expect(processStart(getpid()) != nil, "ps tells when this process started", &p)
         let script = root.appendingPathComponent("tools/update.sh").path
         expect(FileManager.default.isExecutableFile(atPath: script), "tools/update.sh is there and runs", &p)
         return p
