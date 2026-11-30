@@ -606,8 +606,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// when the bar is full, so the first launch places it next to the system icons. A ⌘-drag replaces this.
     static let menuBarPosition = 400
 
-    /// The icon follows the mode: none with no call, a recording symbol while the call only records, the filled
-    /// bubble while the coach is on, and a triangle while a side of the call is not being recorded.
+    /// The icon follows the mode: an outlined compass with no call, a recording symbol while the call only records, the filled
+    /// compass while the coach is on, and a triangle while a side of the call is not being recorded.
     static func callIcon(_ model: CallModel) -> CallIcon {
         guard model.phase == .active || model.phase == .stopping else { return .none }
         if !SilentSide.sides(model).isEmpty { return .warning }
@@ -617,13 +617,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     static func icon(_ kind: CallIcon) -> NSImage? {
         let name: String
         switch kind {
-        case .none: name = "text.bubble"
+        case .none: return compass(filled: false)
         case .recording: name = MenuSymbol.record
-        case .coach: name = "text.bubble.fill"
+        case .coach: return compass(filled: true)
         case .warning: name = "exclamationmark.triangle.fill"
         }
         let image = NSImage(systemSymbolName: name, accessibilityDescription: "CallCoach")
         image?.isTemplate = true
+        return image
+    }
+
+    /// The app icon's compass at menu bar size: a ring with a needle, or a solid disc with the needle cut out of it.
+    /// The needle is wider than the app icon's, so it stays readable at 18 points.
+    static func compass(filled: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            let needle = NSBezierPath()
+            needle.move(to: NSPoint(x: 12.4, y: 12.4))
+            for point in [NSPoint(x: 10.8, y: 7.2), NSPoint(x: 5.6, y: 5.6), NSPoint(x: 7.2, y: 10.8)] { needle.line(to: point) }
+            needle.close()
+            needle.lineJoinStyle = .round
+            NSColor.black.set()
+            if filled {
+                let disc = NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 16, height: 16))
+                disc.append(needle)
+                disc.windingRule = .evenOdd
+                disc.fill()
+            } else {
+                let ring = NSBezierPath(ovalIn: NSRect(x: 1.7, y: 1.7, width: 14.6, height: 14.6))
+                ring.lineWidth = 1.4
+                ring.stroke()
+                needle.lineWidth = 1.2
+                needle.stroke()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "CallCoach"
         return image
     }
 

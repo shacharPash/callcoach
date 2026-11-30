@@ -6,21 +6,22 @@ img.lockFocus()
 let bg = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 185, yRadius: 185)
 NSGradient(starting: NSColor(calibratedRed: 0.27, green: 0.33, blue: 0.86, alpha: 1),
            ending: NSColor(calibratedRed: 0.13, green: 0.12, blue: 0.42, alpha: 1))!.draw(in: bg, angle: -90)
-let bubble = NSImage.SymbolConfiguration(pointSize: 420, weight: .semibold).applying(.init(paletteColors: [.white]))
-if let b = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: nil)?.withSymbolConfiguration(bubble) {
-    b.draw(in: NSRect(x: (size - b.size.width) / 2 - 30, y: (size - b.size.height) / 2 - 40,
-                      width: b.size.width, height: b.size.height))
-}
-let wave = NSImage.SymbolConfiguration(pointSize: 190, weight: .bold)
-    .applying(.init(paletteColors: [NSColor(calibratedRed: 0.20, green: 0.24, blue: 0.70, alpha: 1)]))
-if let w = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)?.withSymbolConfiguration(wave) {
-    w.draw(in: NSRect(x: (size - w.size.width) / 2 - 30, y: (size - w.size.height) / 2 - 10,
-                      width: w.size.width, height: w.size.height))
-}
-let spark = NSImage.SymbolConfiguration(pointSize: 210, weight: .bold)
-    .applying(.init(paletteColors: [NSColor(calibratedRed: 1.0, green: 0.80, blue: 0.25, alpha: 1)]))
-if let s = NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)?.withSymbolConfiguration(spark) {
-    s.draw(in: NSRect(x: 650, y: 620, width: s.size.width, height: s.size.height))
+// A compass, designed on a 130x130 tile with the origin at the top left, scaled to the rounded square.
+let scale = 824.0 / 130
+func at(_ x: Double, _ y: Double) -> NSPoint { NSPoint(x: 100 + x * scale, y: 924 - y * scale) }
+let radius = 36 * scale
+let center = at(65, 65)
+let ring = NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+let needle = NSBezierPath()
+needle.move(to: at(80, 50))
+for point in [at(71, 71), at(50, 80), at(59, 59)] { needle.line(to: point) }
+needle.close()
+NSColor.white.setStroke()
+for path in [ring, needle] {
+    path.lineWidth = 7 * scale
+    path.lineJoinStyle = .round
+    path.lineCapStyle = .round
+    path.stroke()
 }
 img.unlockFocus()
 let rep = NSBitmapImageRep(data: img.tiffRepresentation!)!

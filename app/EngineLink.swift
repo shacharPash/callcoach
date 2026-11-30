@@ -44,7 +44,7 @@ final class EngineLink: EngineChannel {
         }
         env["CALLCOACH_PROVIDER"] = account.kind.provider
         env["CALLCOACH_ACCOUNT_NAME"] = account.name
-        if account.kind == .subscription {
+        if account.kind.isSubscription {
             env["CALLCOACH_ACCOUNT_DIR"] = AccountStore.folder(for: account.name, tools: tools).path
         }
         if account.kind == .apiKey, let apiKey { env["CALLCOACH_API_KEY"] = apiKey }

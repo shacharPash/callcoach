@@ -13,7 +13,7 @@ from callcoach.config import TOOLS_DIR
 from callcoach.providers import FakeProvider, ProviderAuth
 
 ACCOUNTS_DIR = TOOLS_DIR / "accounts"
-PROVIDERS = ("claude", "api", "fake", "none")
+PROVIDERS = ("claude", "codex", "gemini", "api", "fake", "none")
 STEP_MODEL = "claude-haiku-5-5"
 STRONG_MODEL = "claude-sonnet-5-5"
 LOGIN_FLAGS = {"subscription": [], "console": ["--console"], "sso": ["--sso"]}
@@ -62,6 +62,9 @@ def build_provider(account: Account, key: str | None, *, step_model: str = STEP_
         return api_cls(key, step_model=step_model, strong_model=strong_model)
     if account.folder is None or not account.folder.is_dir():
         raise ProviderAuth(f"account {account.name} is not logged in yet")
+    if account.provider in ("codex", "gemini"):
+        from callcoach.subscription_provider import SubscriptionProvider
+        return SubscriptionProvider(account.provider, account.folder)
     if claude_cls is None:
         from callcoach.claude_provider import ClaudeProvider as claude_cls
     return claude_cls(account.folder, step_model=step_model, strong_model=strong_model)

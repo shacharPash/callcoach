@@ -47,12 +47,9 @@ struct AccountSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             DirectedText(L("חשבון חדש", "New account"), size: 15, weight: .semibold)
-            Picker("", selection: $kind) {
-                Text(L("מנוי Claude", "Claude subscription")).tag(AccountKind.subscription)
-                Text(L("מפתח API", "API key")).tag(AccountKind.apiKey)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            ProviderPicker(selection: $kind)
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
             .onChange(of: kind) { problem = nil }
             VStack(alignment: .leading, spacing: 4) {
                 DirectedText(L("שם", "Name"), size: 12).foregroundStyle(.secondary)
@@ -66,7 +63,7 @@ struct AccountSheet: View {
             if kind == .apiKey {
                 SecureField(L("מפתח API", "API key"), text: $key).textFieldStyle(.roundedBorder)
                     .onChange(of: key) { problem = nil }
-            } else {
+            } else if kind == .subscription {
                 DisclosureGroup(L("דרך אחרת להתחבר", "Another way to sign in")) {
                     Picker("", selection: $loginMode) {
                         Text(L("מנוי claude.ai", "claude.ai subscription")).tag("subscription")
@@ -78,6 +75,11 @@ struct AccountSheet: View {
                 }
                 .font(.system(size: 12))
                 SubscriptionNote()
+            } else {
+                DirectedText(kind == .codex
+                    ? L("התחברות עם חשבון ChatGPT דרך Codex CLI. נדרשת התקנת Codex CLI.", "Sign in with ChatGPT through an installed Codex CLI.")
+                    : L("התחברות עם חשבון Google דרך Antigravity CLI. נדרשת התקנת הפקודה agy. בחיבור ייתכן שתתבקש להדביק קוד מהדפדפן בחלון הטרמינל.", "Sign in with Google through an installed Antigravity CLI (agy). You may need to paste the browser code into Terminal."), size: 12)
+                DirectedText(L("מחקר ברשת לפני שיחה עדיין זמין רק בחשבון Claude.", "Pre-call web research is currently available only with Claude."), size: 11).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()

@@ -36,8 +36,8 @@ struct ConnectView: View {
             Button(L("ביטול", "Cancel"), role: .cancel) {}
         } message: { account in
             Text(account.kind == .apiKey ? L("המפתח שלו יימחק מה-Keychain.", "Its key is deleted from the Keychain.")
-                 : account.kind == .subscription ? L("הוא ינותק מ-Claude Code, ותיקיית ההתחברות שלו תעבור לפח.",
-                                                      "It is signed out of Claude Code, and its sign-in folder goes to the Trash.")
+                 : account.kind.isSubscription ? L("החשבון ינותק, ותיקיית ההתחברות שלו תעבור לפח.",
+                                                      "The account is signed out, and its sign-in folder goes to the Trash.")
                  : L("החשבון יימחק מהרשימה.", "The account is removed from the list."))
         }
     }
@@ -47,7 +47,7 @@ struct ConnectView: View {
     private func row(_ account: AppAccount) -> some View {
         let active = state.accounts.active?.name == account.name
         return HStack(spacing: 12) {
-            Image(systemName: active ? "checkmark.circle.fill" : "circle").foregroundStyle(active ? Color.green : .secondary)
+            ProviderLogo(kind: account.kind)
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.shown).bold()
                 Text(account.kind.label).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -55,7 +55,7 @@ struct ConnectView: View {
             }
             Spacer()
             Group {
-                if account.kind == .subscription {
+                if account.kind.isSubscription {
                     Button(L("התחבר", "Sign in")) {
                         if login(account.name, mode: account.loginMode ?? "subscription") { watch(account.name) }
                     }
@@ -65,7 +65,7 @@ struct ConnectView: View {
             .buttonStyle(.borderless)
             Group {
                 if active {
-                    Text(L("פעיל", "Active")).foregroundStyle(.green)
+                    Label(L("פעיל", "Active"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 } else {
                     Button(L("הפעל", "Activate")) { state.switchAccount(account.name) }.disabled(state.inCall)
                 }
@@ -81,7 +81,7 @@ struct ConnectView: View {
 
     private func added(_ account: AppAccount) {
         adding = false
-        if account.kind == .subscription {
+        if account.kind.isSubscription {
             if login(account.name, mode: account.loginMode ?? "subscription") { watch(account.name) }
         }
         if state.accounts.active?.name == account.name { state.switchAccount(account.name) } else { state.accountsChanged += 1 }
@@ -135,7 +135,7 @@ struct ConnectView: View {
     private func check(_ account: AppAccount) {
         if state.accounts.active?.name == account.name {
             state.checkAccount()
-        } else if account.kind == .subscription {
+        } else if account.kind.isSubscription {
             let store = state.accounts
             DispatchQueue.global().async {
                 let status = store.status(of: account.name)

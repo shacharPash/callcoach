@@ -101,7 +101,7 @@ Built in two parts: part 1 is the live panel and what a call does (this round), 
 
 ## The menu bar
 
-- The icon: `text.bubble` with no call, `text.bubble.fill` with the coach, a recording symbol while the call only
+- The icon: an outlined compass with no call, a filled compass with the coach, a recording symbol while the call only
   records.
 - In a call the menu starts with the call's state ("שיחה פעילה · מקליט" or "שיחה פעילה · עם מאמן"), then "הפעל את
   המאמן" or "כבה את המאמן", show or hide the panel, pause and stop. The coach items (question now, term now, shot of

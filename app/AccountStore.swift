@@ -2,14 +2,17 @@ import Foundation
 import Security
 
 enum AccountKind: String, Codable, CaseIterable, Identifiable {
-    case subscription, apiKey = "api", fake
+    case subscription, codex, gemini, apiKey = "api", fake
 
     var id: String { rawValue }
     var provider: String { self == .subscription ? "claude" : rawValue }
+    var isSubscription: Bool { self == .subscription || self == .codex || self == .gemini }
     var label: String {
         switch self {
         case .subscription: return L("מנוי Claude", "Claude subscription")
-        case .apiKey: return L("מפתח API", "API key")
+        case .codex: return L("חשבון ChatGPT", "ChatGPT account")
+        case .gemini: return L("חשבון Google (Gemini)", "Google account (Gemini)")
+        case .apiKey: return L("מפתח API של Claude", "Claude API key")
         case .fake: return L("סוכן לדוגמה (פיתוח)", "Sample agent (development)")
         }
     }
@@ -121,12 +124,16 @@ final class AccountStore {
     /// Removes an account and its API key. A subscription account is also logged out of the Claude CLI, which keeps
     /// its login in the Keychain, and then its folder goes to the Trash.
     func remove(_ name: String) throws {
-        let subscription = state.accounts.first { $0.name == name }?.kind == .subscription
+        let removed = state.accounts.first { $0.name == name }
+        let subscription = removed?.kind.isSubscription == true
         Self.deleteKey(for: name)
         state.accounts.removeAll { $0.name == name }
         state.retired = (state.retired ?? []) + [name]
         if state.active == name { state.active = state.accounts.first?.name }
-        if subscription { logout(name) }
+        if subscription {
+            if removed?.kind == .subscription { logout(name) }
+            else { Self.logoutAndTrash(name, tools: tools, provider: removed?.kind.provider ?? "claude") }
+        }
         try save()
     }
 
@@ -185,11 +192,13 @@ final class AccountStore {
         let folder = tools.appendingPathComponent("run")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("login-\(name).command")
+        let provider = accounts.first { $0.name == name }?.kind.provider ?? "claude"
+        let providerFlag = provider == "claude" ? "" : " --provider \(provider)"
         let flag = ["console": " --console", "sso": " --sso"][mode] ?? ""
         let script = """
         #!/bin/zsh
         cd \(Self.quoted(root.path)) || exit 1
-        env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" LANG=en_US.UTF-8 \(tools.path == Paths.tools.path ? "" : "CALLCOACH_TOOLS=\(Self.quoted(tools.path)) ")bin/callcoach-engine account login --name \(name)\(flag)
+        env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" LANG=en_US.UTF-8 \(tools.path == Paths.tools.path ? "" : "CALLCOACH_TOOLS=\(Self.quoted(tools.path)) ")bin/callcoach-engine account login --name \(name)\(flag)\(providerFlag)
         echo
         echo "Done. You can close this window and press Check in CallCoach."
 
@@ -201,11 +210,11 @@ final class AccountStore {
 
     /// Runs `account logout` for a removed account in the background, then moves its folder to the Trash. Best effort:
     /// the account is already removed, and a logout that fails leaves only the CLI's own Keychain item.
-    static func logoutAndTrash(_ name: String, tools: URL, root: URL = Paths.root) {
+    static func logoutAndTrash(_ name: String, tools: URL, root: URL = Paths.root, provider: String = "claude") {
         DispatchQueue.global().async {
             let process = Process()
             process.executableURL = root.appendingPathComponent("bin/callcoach-engine")
-            process.arguments = ["account", "logout", "--name", name]
+            process.arguments = ["account", "logout", "--name", name, "--provider", provider]
             var environment = EngineLink.baseEnvironment()
             environment["CALLCOACH_TOOLS"] = tools.path
             process.environment = environment
@@ -219,8 +228,10 @@ final class AccountStore {
     func status(of name: String, root: URL = Paths.root) -> (loggedIn: Bool, message: String) {
         let process = Process()
         process.executableURL = root.appendingPathComponent("bin/callcoach-engine")
-        process.arguments = ["account", "status", "--name", name]
-        process.environment = EngineLink.baseEnvironment()
+        process.arguments = ["account", "status", "--name", name, "--provider", accounts.first { $0.name == name }?.kind.provider ?? "claude"]
+        var environment = EngineLink.baseEnvironment()
+        environment["CALLCOACH_TOOLS"] = tools.path
+        process.environment = environment
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice

@@ -39,7 +39,8 @@ struct BriefsList: View {
             }
             .controlSize(.small)
             .padding(.horizontal, 10)
-            .padding(.bottom, 6)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
             if briefs.isEmpty {
                 VStack(spacing: 6) {
                     Text(L("אין עדיין תדריכים", "No briefs yet")).foregroundStyle(.secondary)
