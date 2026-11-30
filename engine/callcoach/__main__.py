@@ -53,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     acc = sub.add_parser("account", help="log in a subscription account folder, check it, or log it out")
     acc.add_argument("action", choices=("login", "status", "logout"))
     acc.add_argument("--name", required=True)
+    acc.add_argument("--provider", choices=("claude", "codex", "gemini"), default="claude")
     mode = acc.add_mutually_exclusive_group()
     mode.add_argument("--console", dest="mode", action="store_const", const="console")
     mode.add_argument("--sso", dest="mode", action="store_const", const="sso")
@@ -317,6 +318,16 @@ def cmd_final(args) -> int:
 def cmd_account(args) -> int:
     from callcoach.provider_factory import account_logout, account_status, bundled_cli, login_command
 
+    if args.provider != "claude":
+        from callcoach.provider_factory import account_folder
+        from callcoach.subscription_provider import account_action
+        try:
+            reply = account_action(args.action, args.provider, account_folder(args.name))
+        except Exception as exc:
+            reply = {"name": args.name, "logged_out" if args.action == "logout" else "logged_in": False,
+                     "message": str(exc)}
+        print(json.dumps(reply, ensure_ascii=False))
+        return 0 if reply.get("logged_in") or reply.get("logged_out") else 1
     cli = bundled_cli()
     if args.action == "status":
         print(json.dumps(account_status(args.name, cli=cli), ensure_ascii=False))

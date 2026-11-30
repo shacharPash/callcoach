@@ -18,6 +18,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.2 ./*.swift -o "$APP/Contents/MacOS/CallCoach"
 cp Info.plist "$APP/Contents/Info.plist"
+cp -R Resources/ProviderLogos "$APP/Contents/Resources/ProviderLogos"
 ICONSET="$OUT/AppIcon.iconset"
 rm -rf "$ICONSET" && mkdir -p "$ICONSET"
 swift "$ROOT/tools/app-icon.swift" "$OUT/icon.png" >/dev/null

@@ -4,7 +4,7 @@
 
 A private live call copilot for macOS. While you are on a call (Zoom, Meet, Slack, WhatsApp, any app), CallCoach transcribes both sides locally in Hebrew and English, and an AI agent shows short suggestions, terms and questions in a floating panel only you can see. When the call ends it writes a summary if you ask for one.
 
-Transcription runs on your Mac with whisper.cpp. Only the text goes to the agent (your Claude subscription or an Anthropic API key). Audio never leaves the machine.
+Transcription runs on your Mac with whisper.cpp. Only the text goes to the agent (your subscription account or an Anthropic API key). Audio never leaves the machine.
 
 When the call ends, each turn of each side of the recording is transcribed once more as a whole, in the background, with the call's names and terms. Whisper then hears a turn's sentences together rather than in the live pieces of a few seconds, and this final transcript replaces the live one. A new call can start at once: the final pass waits while it records.
 
@@ -19,7 +19,7 @@ Recording a call can require the consent of everyone on it, depending on where y
 - A Mac with Apple Silicon and macOS 14.2 or later (the system audio tap needs it).
 - The Xcode Command Line Tools: `xcode-select --install`.
 - About 2.5 GB of free space for the speech models.
-- A Claude subscription or an Anthropic API key, for the agent. Transcription and recording work without one.
+- A Claude subscription or an Anthropic API key, for the agent. Experimental ChatGPT and Google subscription accounts are also available through their official CLIs; see [subscription accounts](docs/subscription-accounts.md). Transcription and recording work without one.
 
 Everything else (uv and Python, ffmpeg, the whisper models, whisper-server, the Claude Code CLI that the Agent SDK bundles) is downloaded or built by `setup.sh`, each pinned to a version and checked against a SHA-256.
 
