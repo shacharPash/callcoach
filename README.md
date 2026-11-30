@@ -37,7 +37,7 @@ The app runs the engine from the folder you cloned into, which `setup.sh` writes
 
 Then:
 
-1. Open CallCoach from `~/Applications`. It lives in the menu bar (a speech bubble). The main window has four tabs: "בית", "שיחות", "תדריכים" and "הגדרות".
+1. Open CallCoach from `~/Applications`. It lives in the menu bar (a compass). The main window has four tabs: "בית", "שיחות", "תדריכים" and "הגדרות".
 2. In "הגדרות", on the "חשבונות" page, click "הוסף חשבון": a Claude subscription (it opens the Claude login in Terminal) or an API key (kept in the Keychain).
 3. Start a call from "בית" with "התחל שיחה" (or ⌃⌥S), or "הקלטה בלבד" to record and transcribe without the agent. macOS asks once for the microphone and for system audio recording. Both are needed: the microphone for your side, system audio for the other side.
 
