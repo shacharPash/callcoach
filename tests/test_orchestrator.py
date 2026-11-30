@@ -135,7 +135,7 @@ def test_hidden_sends_nothing_and_showing_sends_one_catch_up():
     orch.set_visibility(True)
     assert orch.pump() is True and orch.pump() is False
     assert "mode: catch_up" in sent(fake) and "ואז מישהו מאשר את זה" in sent(fake)
-    assert orch.status() == {"agent": "ok", "level": "normal", "visible": True}
+    assert orch.status() == {"agent": "ok", "level": "normal", "visible": True, "agent_busy": False, "agent_responded": True}
 
 
 def test_showing_with_nothing_new_sends_nothing():
@@ -273,7 +273,7 @@ def test_without_a_provider_the_agent_is_off():
     orch, *_ = make(provider=None)
     orch.on_line(line(1), "he")
     assert orch.pump() is False
-    assert orch.status() == {"agent": "off", "level": "normal", "visible": True}
+    assert orch.status() == {"agent": "off", "level": "normal", "visible": True, "agent_busy": False, "agent_responded": False}
 
 
 def test_the_thread_sends_one_request_at_a_time():
@@ -2146,3 +2146,75 @@ def test_the_sections_note_records_list_only(tmp_path):
     orch.set_sections(True, True, False, True)
     [note] = notes(tmp_path / "events.log", "sections")
     assert (note["terms"], note["list_only"]) == (True, True)
+
+
+def test_live_status_distinguishes_pending_reply_success_and_failure():
+    orch, fake, *_ = make()
+    assert not orch.status()['agent_responded']
+    original = fake.step
+    def step(message):
+        assert orch.status()['agent_busy']
+        return original(message)
+    fake.step = step
+    orch.on_line(line(1), 'he')
+    assert orch.pump()
+    assert orch.status()['agent_responded']
+    assert not orch.status()['agent_busy']
+    failed, *_ = make(errors=[ProviderUnavailable('offline')])
+    failed.on_line(line(1), 'he')
+    assert failed.pump()
+    assert not failed.status()['agent_busy']
+    assert not failed.status()['agent_responded']
+    assert failed.status()['agent'] == 'unavailable'
+
+
+def test_manual_cli_question_survives_queue_delay_and_slow_reply():
+    orch, fake, out, clock, _ = make([QUESTION])
+    fake.manual_reply_window_s = 120
+    original = fake.step
+    def slow(message):
+        clock.t += 34
+        return original(message)
+    fake.step = slow
+    orch.ask_now(clock.t)
+    clock.t += 100
+    assert orch.pump()
+    [card] = events(out, 'card')
+    assert card['kind'] == 'question' and card['forced']
+
+
+def test_slow_cli_automatic_question_still_respects_live_freshness():
+    orch, fake, out, clock, _ = make([QUESTION])
+    fake.manual_reply_window_s = 120
+    original = fake.step
+    def slow(message):
+        clock.t += 34
+        return original(message)
+    fake.step = slow
+    orch.on_line(line(1), 'he')
+    assert orch.pump()
+    assert not events(out, 'card')
+
+
+def test_smart_freshness_is_captured_before_a_mode_change():
+    orch, fake, out, clock, _ = make([QUESTION])
+    fake.live_reply_window = lambda: 45
+    original = fake.step
+    def slow(message):
+        fake.live_reply_window = lambda: 8
+        clock.t += 34
+        return original(message)
+    fake.step = slow
+    orch.on_line(line(1), 'he')
+    assert orch.pump()
+    assert events(out, 'card')
+
+
+def test_terms_only_result_does_not_clear_the_question_asked_of_me():
+    from callcoach.orchestrator import Request
+    orch, fake, out, clock, _ = make()
+    calls = []
+    orch._show_asked = lambda *args: calls.append(args)
+    req = Request('normal', [], [], clock.t, requested_at=clock.t)
+    orch._apply(req, {'card': None, 'goals': [], 'terms': [], '_terms_only': True}, clock.t)
+    assert not calls

@@ -198,9 +198,12 @@ final class AccountStore {
         let script = """
         #!/bin/zsh
         cd \(Self.quoted(root.path)) || exit 1
-        env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" LANG=en_US.UTF-8 \(tools.path == Paths.tools.path ? "" : "CALLCOACH_TOOLS=\(Self.quoted(tools.path)) ")bin/callcoach-engine account login --name \(name)\(flag)\(providerFlag)
-        echo
-        echo "Done. You can close this window and press Check in CallCoach."
+        if env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" LANG=en_US.UTF-8 \(tools.path == Paths.tools.path ? "" : "CALLCOACH_TOOLS=\(Self.quoted(tools.path)) ")bin/callcoach-engine account login --name \(name)\(flag)\(providerFlag); then
+            echo "Sign-in completed. You can close this window and press Check in CallCoach."
+        else
+            echo "Sign-in failed. See the error above, then try Connect again in CallCoach."
+            exit 1
+        fi
 
         """
         try script.write(to: url, atomically: true, encoding: .utf8)

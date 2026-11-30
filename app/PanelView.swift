@@ -56,6 +56,7 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: Self.spacing * s) {
             if !state.idlePanel || state.inCall {
                 StatusLine(state: state, addContext: addContext, twoRows: narrow)
+                if !m.folded && StatusLine.agentTrouble(m.agent, coach: m.chips.coach) { ProviderStatusLine(state: state) }
                 if m.stopConfirmUntil != nil && m.phase == .active {
                     StopChoice(state: state)
                 }
@@ -63,20 +64,7 @@ struct PanelView: View {
                     PanelMenu(state: state, filled: layout.filled, fill: fill)
                 }
                 if !m.folded {
-                    let usage = UsageBadge(status: m.status, open: m.usageOpen, toggle: { state.toggleUsage() })
-                    if PanelLayout.usageInChips(layout.width) {
-                        // Narrower than the default, the badge flows after the chips, so they keep two or three
-                        // rows instead of one chip a row beside it.
-                        ChipsRow(chips: m.chips, enabled: m.phase == .active, toggle: { state.toggleChip($0) },
-                                 trailing: AnyView(usage))
-                    } else {
-                        HStack(alignment: .top, spacing: 8 * s) {
-                            ChipsRow(chips: m.chips, enabled: m.phase == .active, toggle: { state.toggleChip($0) })
-                            Spacer(minLength: 0)
-                            usage
-                        }
-                    }
-                    if m.usageOpen { UsageWindow(status: m.status, chips: m.chips, close: { state.toggleUsage() }) }
+                    ChipsRow(chips: m.chips, enabled: m.phase == .active, toggle: { state.toggleChip($0) })
                 }
                 if let limit = LimitBanner.text(m.status?.limit, coach: m.chips.coach) {
                     LimitBanner(text: limit, coach: m.chips.coach && m.phase == .active, turnOff: { state.toggleCoach() })
@@ -84,7 +72,14 @@ struct PanelView: View {
                 if let silent = SilentSide.notice(m) { NoticeView(notice: silent, tint: .orange).frame(maxWidth: strip ? 280 * s : nil) }
                 if let banner = m.banner { NoticeView(notice: banner, tint: .red).frame(maxWidth: strip ? 280 * s : nil) }
                 if let note = m.note { NoticeView(notice: note, tint: .secondary).frame(maxWidth: strip ? 280 * s : nil) }
-                if !m.folded { sections(m, s) }
+                if !m.folded {
+                    sections(m, s)
+                    HStack {
+                        UsageConnectionButton(state: state)
+                        Spacer(minLength: 4)
+                        ResponseSettingsButton()
+                    }
+                }
             } else {
                 IdlePanel(state: state)
             }
@@ -264,6 +259,7 @@ extension Chip {
 /// The CPU and tokens of the call, and the "?" that opens what they are made of.
 struct UsageBadge: View {
     let status: Status?
+    var tokensAvailable = true
     let open: Bool
     let toggle: () -> Void
     @Environment(\.panelScale) private var scale
@@ -274,7 +270,8 @@ struct UsageBadge: View {
                 if let cpu = status?.cpu {
                     Label(Usage.percent(cpu), systemImage: "cpu").foregroundStyle(Usage.hot ? Color.orange : .secondary)
                 }
-                if let tokens = status?.tokens { Label(Usage.tokens(tokens), systemImage: "bolt") }
+                if tokensAvailable, let tokens = status?.tokens { Label(Usage.tokens(tokens), systemImage: "bolt") }
+
                 Image(systemName: open ? "questionmark.circle.fill" : "questionmark.circle")
             }
             .labelStyle(.titleAndIcon)
@@ -335,6 +332,7 @@ enum Usage {
 /// off to save which.
 struct UsageWindow: View {
     let status: Status?
+    var tokensAvailable = true
     let chips: Chips
     let close: () -> Void
     @Environment(\.panelScale) private var scale
@@ -349,8 +347,10 @@ struct UsageWindow: View {
             }
             DirectedText(L("טוקנים בשיחה הזאת", "Tokens in this call"), size: 11, weight: .medium).foregroundStyle(.secondary)
             let rows = Usage.rows(status?.features ?? [:])
-            if rows.isEmpty {
-                DirectedText(L("עדיין לא נשלח כלום לסוכן.", "Nothing was sent to the agent yet."), size: 11).foregroundStyle(.secondary)
+            if !tokensAvailable {
+                DirectedText(L("נתוני טוקנים אינם זמינים בחיבור הזה. בקשות עדיין צורכות את מכסת המנוי.", "Token usage is unavailable for this connection. Requests still use your subscription allowance."), size: 11).foregroundStyle(.secondary)
+            } else if rows.isEmpty {
+                DirectedText(L("עדיין לא נרשם שימוש בטוקנים.", "No token usage recorded yet."), size: 11).foregroundStyle(.secondary)
             }
             ForEach(rows, id: \.name) { row in
                 HStack(spacing: 6 * scale) {
@@ -578,6 +578,7 @@ struct StatusLine: View {
         } else {
             HearingChip(hearing: m.hearing, share: s?.talkShare ?? 0, toggle: { state.toggleHearing() })
         }
+        if m.chips.coach && !m.folded { UsageConnectionButton(state: state, compact: true) }
         if Self.agentTrouble(m.agent, coach: m.chips.coach) {
             Circle().fill(agentColor(m.agent)).frame(width: 8 * scale, height: 8 * scale)
                 .accessibilityLabel(errorTitles[m.agent == "auth" ? "agent_auth" : "agent_unavailable"] ?? "")
@@ -1044,7 +1045,7 @@ struct AskNowButton: View {
     var press: () -> Void = {}
     @Environment(\.panelScale) private var scale
 
-    static var lookingText: String { L("מחפש שאלה…", "Finding a question…") }
+    static var lookingText: String { L("מכין שאלה…", "Preparing a question…") }
 
     var body: some View {
         if asking {

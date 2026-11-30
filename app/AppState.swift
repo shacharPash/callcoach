@@ -824,6 +824,8 @@ final class AppState: ObservableObject {
     }
 
     func checkAccount() {
+        guard !inCall else { return }
+        if model.agent == "auth" { retire() }
         ensureEngine()
         send(.accountCheck)
     }

@@ -91,8 +91,8 @@ struct ConnectView: View {
     private func login(_ name: String, mode: String) -> Bool {
         do {
             NSWorkspace.shared.open(try state.accounts.loginScript(for: name, mode: mode))
-            notes[name] = L("בדפדפן, בדוק שמופיע החשבון הנכון לפני האישור",
-                            "In the browser, check that the right account shows before you approve")
+            notes[name] = L("המשך בחלון הטרמינל. אם מוצג קישור, פתח אותו ובדוק את החשבון לפני האישור. אם מופיעה שגיאה, ההתחברות לא הושלמה.",
+                            "Continue in Terminal. If a link appears, open it and check the account before approving. An error means sign-in did not finish.")
             return true
         } catch {
             notes[name] = error.localizedDescription
@@ -122,6 +122,7 @@ struct ConnectView: View {
                     guard timer.isValid else { return }
                     if status.loggedIn {
                         notes[name] = L("מחובר", "Signed in")
+                        if state.accounts.active?.name == name && !state.inCall { state.switchAccount(name) }
                         stop()
                     } else if !AccountWatch.keepsChecking(elapsed: Date().timeIntervalSince(started), signedIn: false) {
                         notes[name] = L("לא מחובר: \(status.message)", "Not signed in: \(status.message)")

@@ -27,6 +27,12 @@ struct Status: Codable, Equatable {
     /// Whether the transcriber is ready; a call records while it is false. An older engine sends none, read as true.
     var transcribing = true
     /// The tokens the call added so far (cache reads left out), and those of each feature that asked for them.
+    var aiModels: [String: String]? = nil
+    var aiSetupSeconds: Double? = nil
+    var aiResponseSeconds: Double? = nil
+    var agentBusy: Bool? = nil
+    var agentResponded: Bool? = nil
+    var requests: Int? = nil
     var tokens: Int? = nil
     var features: [String: Int]? = nil
     /// The engine's CPU, with the whisper servers, as a share of the whole Mac; nil when it could not be read.
@@ -49,6 +55,12 @@ extension Status {
                   visible: try c.decode(Bool.self, forKey: .visible), hearing: try c.decodeIfPresent(Bool.self, forKey: .hearing),
                   meVoice: try c.decodeIfPresent(Bool.self, forKey: .meVoice), paused: try c.decodeIfPresent(Bool.self, forKey: .paused),
                   transcribing: try c.decodeIfPresent(Bool.self, forKey: .transcribing) ?? true,
+                  aiModels: try c.decodeIfPresent([String: String].self, forKey: .aiModels),
+                  aiSetupSeconds: try c.decodeIfPresent(Double.self, forKey: .aiSetupSeconds),
+                  aiResponseSeconds: try c.decodeIfPresent(Double.self, forKey: .aiResponseSeconds),
+                  agentBusy: try c.decodeIfPresent(Bool.self, forKey: .agentBusy),
+                  agentResponded: try c.decodeIfPresent(Bool.self, forKey: .agentResponded),
+                  requests: try c.decodeIfPresent(Int.self, forKey: .requests),
                   tokens: try c.decodeIfPresent(Int.self, forKey: .tokens),
                   features: try c.decodeIfPresent([String: Int].self, forKey: .features),
                   cpu: try c.decodeIfPresent(Double.self, forKey: .cpu), limit: try c.decodeIfPresent(String.self, forKey: .limit),

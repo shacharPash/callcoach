@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import base64
+from contextlib import nullcontext
 import json
 import os
+import platform
 from pathlib import Path
 import queue
 import shutil
@@ -25,6 +27,14 @@ def executable(provider: str) -> Path:
     if found:
         candidates.insert(0, Path(found))
     candidates.extend(sorted(home.glob(f".nvm/versions/node/*/bin/{name}"), reverse=True))
+    if provider == "gemini":
+        runtime = home / ".t3/tools/antigravity-acp" / f"{platform.system().lower()}-{platform.machine()}"
+        try:
+            release = json.loads((runtime / "active.json").read_text())["releaseId"]
+            if isinstance(release, str) and release and all(c in "0123456789abcdef" for c in release):
+                candidates.append(runtime / "versions" / release / "antigravity")
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     for candidate in candidates:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate
@@ -139,8 +149,16 @@ class Rpc:
 
 
 class SubscriptionProvider:
-    def __init__(self, provider: str, folder: Path):
+    # CLI startup and account initialization are part of every request.
+    manual_reply_window_s = 120.0
+
+    def __init__(self, provider: str, folder: Path, *, mode="fast", reuse=False):
         self.name = provider
+        self.mode, self.reuse = mode, reuse
+        self._request_lock = threading.Lock()
+        self._cached = None
+        self._workspace = tempfile.TemporaryDirectory(prefix="callcoach-connection-") if reuse else None
+        self._connection_requests = 0
         self.folder = folder
         self.cli = executable(provider)
         self.notes = NoteBuffer()
@@ -155,13 +173,30 @@ class SubscriptionProvider:
         self.system, self.schema, self.history = system, schema, []
 
     def _ask(self, system, message, schema=None, image=None, media_type=None, timeout=90):
+        with self._request_lock:
+            return self._ask_serial(system, message, schema, image, media_type, timeout)
+
+    def _ask_serial(self, system, message, schema=None, image=None, media_type=None, timeout=90):
         with self._lock:
             if self._closed:
                 raise ProviderUnavailable("The account was closed")
-        deadline = time.monotonic() + timeout
-        with tempfile.TemporaryDirectory(prefix="callcoach-agent-") as cwd:
+        started = time.monotonic()
+        deadline = started + timeout
+        if self._cached and self._connection_requests >= 40:
+            self._cached.close()
+            with self._lock:
+                self._active.discard(self._cached)
+            self._cached = None
+        reused = self._cached is not None
+        success = False
+        context = nullcontext(self._workspace.name) if self.reuse else tempfile.TemporaryDirectory(prefix="callcoach-agent-")
+        with context as cwd:
             argv = ([str(self.cli), "app-server"] if self.name == "codex" else acp_args(self.cli, self.folder))
-            rpc = Rpc(argv, environment(self.name, self.folder, self.cli), cwd)
+            rpc = self._cached or Rpc(argv, environment(self.name, self.folder, self.cli), cwd)
+            if self.reuse:
+                self._cached = rpc
+            if not reused:
+                self._connection_requests = 0
             with self._lock:
                 if self._closed:
                     rpc.close()
@@ -172,10 +207,15 @@ class SubscriptionProvider:
                 if schema:
                     prompt += "\nReturn only JSON matching this schema:\n" + json.dumps(schema)
                 if self.name == "gemini":
-                    rpc.request("initialize", {"protocolVersion": 1, "clientCapabilities": {},
-                                "clientInfo": {"name": "callcoach", "version": "0.1.0"}}, deadline)
-                    rpc.request("authenticate", {"methodId": "oauth-personal"}, deadline)
+                    if not reused:
+                        rpc.request("initialize", {"protocolVersion": 1, "clientCapabilities": {},
+                                    "clientInfo": {"name": "callcoach", "version": "0.1.0"}}, deadline)
+                        rpc.request("authenticate", {"methodId": "oauth-personal"}, deadline)
                     session = rpc.request("session/new", {"cwd": cwd, "mcpServers": []}, deadline)
+                    model = self._gemini_model(session)
+                    if model:
+                        rpc.request("session/set_model", {"sessionId": session["sessionId"], "modelId": model}, deadline)
+                    ready = time.monotonic()
                     content = [{"type": "text", "text": prompt}]
                     if image:
                         content.append({"type": "image", "data": base64.b64encode(image).decode(), "mimeType": media_type})
@@ -189,21 +229,26 @@ class SubscriptionProvider:
                     result = rpc.request("session/prompt", {"sessionId": session["sessionId"], "prompt": content}, deadline, event)
                     if result.get("stopReason") != "end_turn":
                         raise ProviderUnavailable("Gemini did not finish its answer")
-                    answer, usage, model = "".join(chunks), Usage(requests=1), "gemini-account-default"
+                    answer, usage, model = "".join(chunks), Usage(requests=1), model or "gemini-account-default"
                 else:
-                    rpc.request("initialize", {"clientInfo": {"name": "callcoach", "version": "0.1.0"}}, deadline)
-                    rpc.send({"method": "initialized", "params": {}})
-                    account = rpc.request("account/read", {"refreshToken": False}, deadline)
-                    if not account.get("account") or account["account"].get("type") != "chatgpt":
-                        raise ProviderAuth("Sign in with ChatGPT in this CallCoach account")
-                    thread = rpc.request("thread/start", {"cwd": cwd, "approvalPolicy": "never", "sandbox": "read-only",
+                    if not reused:
+                        rpc.request("initialize", {"clientInfo": {"name": "callcoach", "version": "0.1.0"}}, deadline)
+                        rpc.send({"method": "initialized", "params": {}})
+                        account = rpc.request("account/read", {"refreshToken": False}, deadline)
+                        if not account.get("account") or account["account"].get("type") != "chatgpt":
+                            raise ProviderAuth("Sign in with ChatGPT in this CallCoach account")
+                    catalog = rpc.request("model/list", {"includeHidden": False}, deadline)
+                    selected, effort = self._codex_model(catalog)
+                    model_options = {"model": selected} if selected else {}
+                    thread = rpc.request("thread/start", {"cwd": cwd, **model_options, "approvalPolicy": "never", "sandbox": "read-only",
                         "ephemeral": True, "developerInstructions": system, "config": {"features.shell_tool": False, "features.unified_exec": False,
                             "web_search": "disabled"}}, deadline)
                     inputs = [{"type": "text", "text": prompt}]
                     if image:
                         inputs.append({"type": "image", "url": "data:" + media_type + ";base64," + base64.b64encode(image).decode()})
                     pending = []
-                    rpc.request("turn/start", {"threadId": thread["thread"]["id"], "input": inputs}, deadline, pending.append)
+                    ready = time.monotonic()
+                    rpc.request("turn/start", {"threadId": thread["thread"]["id"], "input": inputs, **({"effort": effort} if effort else {})}, deadline, pending.append)
                     answer = ""
                     while True:
                         m = pending.pop(0) if pending else rpc.receive(deadline)
@@ -217,11 +262,50 @@ class SubscriptionProvider:
                     usage, model = Usage(requests=1), thread.get("model", "codex-account-default")
                 if not answer.strip():
                     raise ProviderUnavailable("The subscription returned an empty answer")
+                success = True
+                self._connection_requests += 1
+                self.last_timing = {"at": time.monotonic(), "setup_s": round(ready - started, 3),
+                                    "response_s": round(time.monotonic() - ready, 3)}
+                self.notes.add("provider_timing", provider=self.name, mode=self.mode, model=model,
+                               reused=reused, setup_s=round(ready - started, 3),
+                               response_s=round(time.monotonic() - ready, 3),
+                               total_s=round(time.monotonic() - started, 3))
                 return Result(answer, usage, model)
             finally:
-                rpc.close()
-                with self._lock:
-                    self._active.discard(rpc)
+                if not self.reuse or not success or self._closed:
+                    rpc.close()
+                    self._cached = None
+                    with self._lock:
+                        self._active.discard(rpc)
+
+    def _gemini_model(self, session):
+        models = session.get("models", {})
+        choices = [m["modelId"] for m in models.get("availableModels", []) if "modelId" in m]
+        if self.mode == "fast":
+            preferred = [m for m in choices if "gemini" in m and "flash" in m and m.endswith("-low")]
+            preferred += [m for m in choices if "gemini" in m and m.endswith("-low")]
+        else:
+            current = models.get("currentModelId", "")
+            preferred = [current] if current in choices and "gemini" in current and current.endswith(("-high", "-xhigh")) else []
+            preferred += [m for m in choices if "gemini" in m and "flash" not in m and m.endswith("-high")]
+        chosen = next(iter(preferred), None)
+        if not chosen:
+            self.notes.add("response_mode_fallback", provider=self.name, mode=self.mode)
+        return chosen
+
+    def _codex_model(self, catalog):
+        models = catalog.get("data", [])
+        if not models:
+            self.notes.add("response_mode_fallback", provider=self.name, mode=self.mode)
+            return None, None
+        default = next((m for m in models if m.get("isDefault")), models[0])
+        selected = default
+        if self.mode == "fast":
+            selected = next((m for m in models if any(w in m.get("model", "") for w in ("mini", "spark"))), default)
+        efforts = [e.get("reasoningEffort") for e in selected.get("supportedReasoningEfforts", [])]
+        preferred = ("low", "minimal", "none", "medium") if self.mode == "fast" else ("high", "xhigh", "medium")
+        effort = next((e for e in preferred if e in efforts), None)
+        return selected.get("model"), effort
 
     def step(self, message):
         context = json.dumps(self.history[-20:], ensure_ascii=False)
@@ -260,10 +344,9 @@ class SubscriptionProvider:
             self._closed = True
             active = list(self._active)
         for rpc in active:
-            try:
-                os.killpg(rpc.proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            rpc.close()
+        if self._workspace:
+            self._workspace.cleanup()
 
 
 def account_action(action: str, provider: str, folder: Path) -> dict | None:

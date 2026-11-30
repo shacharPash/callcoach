@@ -69,6 +69,7 @@ class Request:
     forced: bool = False
     message: str = ""
     requested_at: float = 0.0
+    reply_window_s: float | None = None
 
 
 def _clock_text(seconds: float) -> str:
@@ -116,6 +117,8 @@ class Orchestrator:
         self.last_card_at: float | None = None
         self.notes: list[str] = []
         self.state = "ok" if provider else "off"
+        self.agent_busy = False
+        self.agent_responded = False
         self.visible = True
         self.pending: list[Line] = []
         self.cards: dict[int, dict] = {}
@@ -386,7 +389,8 @@ class Orchestrator:
 
     def status(self) -> dict:
         with self.cond:
-            return {"agent": self.state, "level": self.level, "visible": self.visible}
+            return {"agent": self.state, "level": self.level, "visible": self.visible,
+                    "agent_busy": self.agent_busy, "agent_responded": self.agent_responded}
 
     def goal_list(self) -> list[Goal]:
         with self.cond:
@@ -507,7 +511,7 @@ class Orchestrator:
             self.focus_asked = False
             return None
         forced = self.forced_at is not None
-        if forced and now - self.forced_at > self.stale_s:
+        if forced and now - self.forced_at > getattr(self.provider, "manual_reply_window_s", self.stale_s):
             self.emitter.note("forced_expired", age=round(now - self.forced_at, 2))
             self.forced_at, forced = None, False
         if self.state == "unavailable" and now < self.retry_at:
@@ -540,6 +544,7 @@ class Orchestrator:
             trigger_ids, trigger_t = [l.id for l in triggers], max(l.line_ready for l in triggers)
         self.pending, self.forced_at, self.noted, self.focus_asked = [], None, False, False
         req = Request(mode, lines, trigger_ids, trigger_t, forced)
+        req.reply_window_s = getattr(self.provider, "live_reply_window", lambda: self.stale_s)()
         req.message = self._message(req, now)
         return req
 
@@ -582,27 +587,39 @@ class Orchestrator:
                     self.pending = req.lines + self.pending
                 return
         req.requested_at = self.clock()
+        with self.cond:
+            self.agent_busy = True
+        processing = False
         try:
-            result = self._step(req.message)
+            steps = getattr(self.provider, "live_steps", None)
+            results = steps(req.message) if steps else iter([self._step(req.message)])
+            for result in results:
+                processing = True
+                received = self.clock()
+                self.on_usage(result.model, result.usage)
+                self.on_feature("live", result.usage)
+                with self.cond:
+                    self.agent_responded = True
+                    if self.state == "unavailable":
+                        self.state = "ok"
+                        self.emitter.note("agent_recovered")
+                    self._apply(req, result.data, received)
+                processing = False
         except ProviderAuth as e:
             with self.cond:
                 self._auth(str(e))
-            return
         except Exception as e:
+            if processing:
+                raise
             with self.cond:
                 self._unavailable(str(e) or type(e).__name__)
                 self.pending = req.lines + self.pending
                 if req.forced and self.forced_at is None and self.sections["ask"]:
                     self.forced_at = req.trigger_t
-            return
-        received = self.clock()
-        self.on_usage(result.model, result.usage)
-        self.on_feature("live", result.usage)
-        with self.cond:
-            if self.state == "unavailable":
-                self.state = "ok"
-                self.emitter.note("agent_recovered")
-            self._apply(req, result.data, received)
+        finally:
+            drain_notes(self.provider, self.emitter)
+            with self.cond:
+                self.agent_busy = False
 
     def _step(self, message: str):
         try:
@@ -613,7 +630,8 @@ class Orchestrator:
     def _apply(self, req: Request, data, received: float) -> None:
         """A reply: goals always; terms, the now line, questions, the question asked of me and the card only for the
         sections open now, and the last four only while the reply is fresh."""
-        ask = self.sections["ask"]
+        terms_only = isinstance(data, dict) and data.get("_terms_only") is True
+        ask = self.sections["ask"] and not terms_only
         if not ask:
             allowed = ()
         elif req.forced:
@@ -635,8 +653,8 @@ class Orchestrator:
         if self.model_sections()["terms"]:
             for term in reply.terms:
                 self._emit_term(term.term, term.note, term.kind, "he", req.trigger_ids)
-        age = received - req.trigger_t
-        fresh = age <= self.stale_s
+        age = received - (req.requested_at if req.forced else req.trigger_t)
+        fresh = age <= (getattr(self.provider, "manual_reply_window_s", self.stale_s) if req.forced else (req.reply_window_s if req.reply_window_s is not None else self.stale_s))
         if reply.now and self.sections["now"] and fresh:
             self._emit_topic(reply.now, req.trigger_ids, received)
         if ask and fresh:

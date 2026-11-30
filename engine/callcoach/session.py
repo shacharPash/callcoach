@@ -170,7 +170,8 @@ class CallAgent:
                                                                         "visible": True}
         state = {**state, "agent": "auth"} if self.auth_error else state
         # What the panel's usage line and its "?" window show: tokens by feature, the engine's CPU, the limit.
-        return {**state, **self.usage.live(), "cpu": self.cpu.value(),
+        response = getattr(self.provider, "response_status", lambda: {})()
+        return {**state, **response, **self.usage.live(), "requests": self.usage.total().requests, "cpu": self.cpu.value(),
                 "limit": getattr(self.provider, "limit", "ok")}
 
     def hooks(self, folder: Path) -> dict:

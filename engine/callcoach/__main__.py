@@ -158,7 +158,7 @@ def cmd_run(args) -> int:
 def cmd_serve(args) -> int:
     from callcoach.engine import CallEngine
     from callcoach.final import spawn as spawn_final
-    from callcoach.provider_factory import Account, build_provider, read_account
+    from callcoach.provider_factory import Account, configured_provider as build_provider, read_account
     from callcoach.providers import ProviderAuth
     from callcoach.session import Session, live_sources, live_transcriber, vad_factory
     from callcoach.whisper import reap_orphans
@@ -212,7 +212,7 @@ def cmd_brief(args) -> int:
     from callcoach.brief import BriefError, read_request, save_reply
     from callcoach.context import brief_message, call_type_names, ensure_data
     from callcoach.prompts import BRIEF_RULES
-    from callcoach.provider_factory import build_provider, read_account
+    from callcoach.provider_factory import configured_provider as build_provider, read_account
     from callcoach.providers import ProviderAuth, ProviderIncomplete
 
     data, provider = Path(args.data), None
@@ -247,7 +247,7 @@ def cmd_followup(args) -> int:
     summary makes. Nothing is sent."""
     from callcoach.followup import FollowupError, call_dir, followup_message, followup_text, write_followup
     from callcoach.prompts import FOLLOWUP_RULES
-    from callcoach.provider_factory import build_provider, read_account
+    from callcoach.provider_factory import configured_provider as build_provider, read_account
     from callcoach.providers import ProviderAuth, ProviderIncomplete
 
     data, provider = Path(args.data), None
@@ -346,7 +346,7 @@ def cmd_summary(args) -> int:
     line: {"ok": true, "path", "message"} or {"ok": false, "message"} (with a "path" too when the model failed and a
     local summary was written instead). A call that is still recording is left alone."""
     from callcoach.followup import FollowupError, call_dir
-    from callcoach.provider_factory import build_provider, read_account
+    from callcoach.provider_factory import configured_provider as build_provider, read_account
     from callcoach.providers import ProviderAuth
     from callcoach.recorder import recording_in_progress
     from callcoach.export import export_and_mark, export_root

@@ -78,7 +78,7 @@ struct AccountSheet: View {
             } else {
                 DirectedText(kind == .codex
                     ? L("התחברות עם חשבון ChatGPT דרך Codex CLI. נדרשת התקנת Codex CLI.", "Sign in with ChatGPT through an installed Codex CLI.")
-                    : L("התחברות עם חשבון Google דרך Antigravity CLI. נדרשת התקנת הפקודה agy. בחיבור ייתכן שתתבקש להדביק קוד מהדפדפן בחלון הטרמינל.", "Sign in with Google through an installed Antigravity CLI (agy). You may need to paste the browser code into Terminal."), size: 12)
+                    : L("התחברות עם חשבון Google דרך Antigravity CLI. נדרש Antigravity CLI, בהתקנה נפרדת או דרך T3. בחיבור ייתכן שתתבקש להדביק קוד מהדפדפן בחלון הטרמינל.", "Sign in with Google through an installed Antigravity CLI (agy). You may need to paste the browser code into Terminal."), size: 12)
                 DirectedText(L("מחקר ברשת לפני שיחה עדיין זמין רק בחשבון Claude.", "Pre-call web research is currently available only with Claude."), size: 11).foregroundStyle(.secondary)
             }
             HStack {

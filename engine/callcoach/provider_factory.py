@@ -131,3 +131,25 @@ def account_logout(name: str, *, cli: Path, accounts: Path = ACCOUNTS_DIR, envir
     if proc.returncode != 0:
         return {"name": name, "logged_out": False, "message": f"logout failed (exit {proc.returncode})"}
     return {"name": name, "logged_out": True, "message": ""}
+
+
+def configured_provider(account: Account, key: str | None):
+    """Runtime entry point; keep build_provider as the raw adapter factory."""
+    if account.provider in ('none', 'fake'):
+        return build_provider(account, key)
+    # Validate immediately, without starting a provider process.
+    if account.provider == 'api' and not key:
+        raise ProviderAuth(f'account {account.name} has no API key')
+    if account.provider != 'api' and (account.folder is None or not account.folder.is_dir()):
+        raise ProviderAuth(f'account {account.name} is not logged in yet')
+    from callcoach.response_modes import ModeProvider
+    def factory(mode):
+        if account.provider in ('codex', 'gemini'):
+            from callcoach.subscription_provider import SubscriptionProvider
+            return SubscriptionProvider(account.provider, account.folder, mode=mode, reuse=True)
+        model = STEP_MODEL if mode == 'fast' else STRONG_MODEL
+        p = build_provider(account, key, step_model=model, strong_model=model)
+        if mode == 'smart':
+            p.step_timeout = max(p.step_timeout, 90)
+        return p
+    return ModeProvider(account, factory)

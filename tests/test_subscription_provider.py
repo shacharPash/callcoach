@@ -144,3 +144,53 @@ print(json.dumps({'id':request['id'],'result':reply}),flush=True)
         assert result['result']['outcome']['outcome'] == 'cancelled'
     finally:
         rpc.close()
+
+
+def test_finds_active_t3_gemini_runtime_without_borrowing_credentials(tmp_path, monkeypatch):
+    monkeypatch.setattr(sp.Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(sp.shutil, 'which', lambda _: None)
+    monkeypatch.setattr(sp.platform, 'system', lambda: 'Darwin')
+    monkeypatch.setattr(sp.platform, 'machine', lambda: 'arm64')
+    runtime = tmp_path / '.t3/tools/antigravity-acp/darwin-arm64'
+    cli = runtime / 'versions/abc123/antigravity'
+    cli.parent.mkdir(parents=True)
+    cli.write_text('#!/bin/sh\n')
+    cli.chmod(0o700)
+    (runtime / 'active.json').write_text('{"releaseId":"abc123"}')
+    assert sp.executable('gemini') == cli
+    env = sp.environment('gemini', tmp_path / 'own-account', cli)
+    assert env['GEMINI_HOME'] == str(tmp_path / 'own-account')
+    (runtime / 'active.json').write_text('{"releaseId":"../../outside"}')
+    with pytest.raises(ProviderAuth):
+        sp.executable('gemini')
+
+
+def test_reuses_initialized_runtime_and_closes_it_with_account(tmp_path, fake):
+    p = sp.SubscriptionProvider('gemini', tmp_path, reuse=True)
+    try:
+        p.check()
+        p.check()
+        assert len(fake.instances) == 1
+        names = [name for name, _ in fake.instances[0].calls]
+        assert names.count('initialize') == names.count('authenticate') == 1
+        assert names.count('session/new') == 2
+        timings = [v for k, v in p.take_notes() if k == 'provider_timing']
+        assert [t['reused'] for t in timings] == [False, True]
+        assert not fake.instances[0].closed
+        fake.fail = True
+        with pytest.raises(ProviderAuth): p.check()
+        assert fake.instances[0].closed
+    finally: p.close()
+
+
+def test_model_modes_only_select_advertised_models(tmp_path, fake):
+    p = sp.SubscriptionProvider('gemini', tmp_path)
+    choices = {'models': {'availableModels': [{'modelId': x} for x in ['gemini-pro-high', 'gemini-flash-low']], 'currentModelId': 'gemini-pro-high'}}
+    assert p._gemini_model(choices) == 'gemini-flash-low'
+    p.mode = 'smart'
+    assert p._gemini_model(choices) == 'gemini-pro-high'
+    assert p._gemini_model({}) is None
+    catalog = {'data': [{'model': 'gpt-test', 'isDefault': True, 'supportedReasoningEfforts': [{'reasoningEffort': 'low'}, {'reasoningEffort': 'high'}]}]}
+    assert p._codex_model(catalog) == ('gpt-test', 'high')
+    p.mode = 'fast'
+    assert p._codex_model(catalog) == ('gpt-test', 'low')
