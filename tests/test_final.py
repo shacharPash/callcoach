@@ -102,6 +102,20 @@ def test_unsure_windows_do_not_switch():
     assert detected_runs(loud_audio(120), 120.0, checker([HE, unsure, unsure, HE]), "he") == [(0.0, 120.0, "he")]
 
 
+def test_a_quiet_or_unsure_window_after_one_sure_window_is_not_a_second_one():
+    unsure = {"en": 0.7, "he": 0.2}
+    assert detected_runs(loud_audio(150), 150.0, checker([HE, HE, EN, unsure, HE]), "he") == [(0.0, 150.0, "he")]
+    pcm = loud_audio(90)[:int(60 * RATE) * SAMPLE_BYTES] + bytes(int(30 * RATE) * SAMPLE_BYTES)
+    pcm += loud_audio(30)
+    assert detected_runs(pcm, 120.0, checker([HE, EN, HE]), "he") == [(0.0, 120.0, "he")]
+
+
+def test_two_sure_windows_with_a_quiet_one_between_them_still_switch():
+    pcm = loud_audio(60) + bytes(int(30 * RATE) * SAMPLE_BYTES) + loud_audio(60)
+    runs = detected_runs(pcm, 150.0, checker([HE, EN, EN, HE]), "he")
+    assert runs == [(0.0, 30.0, "he"), (30.0, 120.0, "en"), (120.0, 150.0, "he")]
+
+
 def test_the_side_takes_the_language_most_windows_were_in():
     assert detected_runs(loud_audio(120), 120.0, checker([EN, EN, EN, HE]), "he") == [(0.0, 120.0, "en")]
 

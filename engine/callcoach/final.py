@@ -113,7 +113,8 @@ def detected_runs(pcm: bytes, duration: float, detect: Callable[[bytes], dict[st
         votes.append((lang, probs[lang]) if lang in ("he", "en") else (None, 0.0))
     counted = [lang for lang, _ in votes if lang]
     main = max(("he", "en"), key=lambda l: (counted.count(l), l == default)) if counted else default
-    labels = [lang if lang and (lang == main or p >= SURE) else None for lang, p in votes]
+    heard = [lang if lang and (lang == main or p >= SURE) else None for lang, p in votes]
+    labels = list(heard)
     for i, lang in enumerate(labels):
         if lang is None:
             labels[i] = labels[i - 1] if i else main
@@ -122,7 +123,7 @@ def detected_runs(pcm: bytes, duration: float, detect: Callable[[bytes], dict[st
         j = i
         while j < len(labels) and labels[j] == labels[i]:
             j += 1
-        if labels[i] != main and j - i < 2:
+        if labels[i] != main and heard[i:j].count(labels[i]) < 2:  # a quiet or unsure window it took is no second
             labels[i:j] = [main] * (j - i)
         i = j
     out: list[list] = []
