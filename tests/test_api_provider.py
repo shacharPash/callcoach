@@ -299,3 +299,21 @@ def test_steps_and_summaries_have_no_tools():
     p.step("x")
     p.summarize("summary rules", "transcript")
     assert all("tools" not in call for call in c.calls)
+
+
+def test_only_requests_sent_again_cache_their_messages():
+    p, c = provider([reply("{}"), reply("## סיכום"), reply("הסבר"), reply("- שורה"), reply("Subject: x"),
+                     web_reply([block("text", text="notes")])])
+    p.open_call("rules", {})
+    p.step("x")
+    p.summarize("summary rules", "transcript")
+    p.explain("explain rules", "term")
+    p.recap("recap rules", "transcript")
+    p.followup("followup rules", "transcript")
+    p.research("research rules", "request")
+    step, summary, explain, recap, followup, research = c.calls
+    assert step["cache_control"] == research["cache_control"] == {"type": "ephemeral"}
+    for call in (summary, explain, recap, followup):
+        assert "cache_control" not in call
+    for call in c.calls:
+        assert call["system"][0]["cache_control"] == {"type": "ephemeral"}

@@ -115,7 +115,7 @@ class ApiProvider:
         self.messages.append({"role": "user", "content": message})
         try:
             resp = self._create(self.step_model, self.system, self.messages, self.schema, STEP_MAX_TOKENS,
-                                self.step_timeout)
+                                self.step_timeout, cache_messages=True)
         except Exception:
             self.messages.pop()
             raise
@@ -172,7 +172,7 @@ class ApiProvider:
         usage = Usage()
         for _ in range(MAX_CONTINUATIONS + 1):
             resp = self._create(self.strong_model, system, messages, None, 16000, self.brief_timeout,
-                                tools=WEB_TOOLS, effort="medium")
+                                tools=WEB_TOOLS, effort="medium", cache_messages=True)
             usage = usage + Usage.from_api(resp.usage)
             if getattr(resp, "stop_reason", None) != "pause_turn":
                 _finished(resp)
@@ -206,14 +206,18 @@ class ApiProvider:
         return self.notes.take()
 
     def _create(self, model: str, system: str, messages: list[dict], schema: dict | None, max_tokens: int,
-                timeout: float, *, tools: list | None = None, effort: str = "low"):
+                timeout: float, *, tools: list | None = None, effort: str = "low", cache_messages: bool = False):
+        """The system prompt is always a cache breakpoint. The messages are one too only where a later request
+        sends them again (the steps of a call, a research turn the server paused): on a single request their
+        cache write costs more than plain input and is never read."""
         output: dict = {"effort": effort}
         if schema:
             output["format"] = {"type": "json_schema", "schema": schema}
         request = dict(model=model, max_tokens=max_tokens,
                        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                       messages=messages, cache_control={"type": "ephemeral"}, thinking=thinking_for(model),
-                       output_config=output)
+                       messages=messages, thinking=thinking_for(model), output_config=output)
+        if cache_messages:
+            request["cache_control"] = {"type": "ephemeral"}
         if tools:
             request["tools"] = tools
         client = self.client.with_options(timeout=timeout)
