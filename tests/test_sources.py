@@ -592,3 +592,39 @@ def test_a_tap_that_could_not_reopen_is_tried_again_later():
     now[0] = 200.0
     s.check(now[0])
     assert len(sessions) == 2
+
+
+def test_a_tap_that_cannot_open_at_the_start_stays_in_the_call_and_is_tried_again():
+    now, sessions, errors, failing = [100.0], [], [], [True]
+
+    def open_session(on_buffer):
+        if failing[0]:
+            raise RuntimeError("deadlock detected")
+        sessions.append(FakeSession())
+        return sessions[-1]
+
+    s = SystemSource(on_error=errors.append, open_session=open_session, clock=lambda: now[0])
+    s.start(lambda chunk: None)
+    assert s.session is None
+    now[0] = 103.0
+    s.check(now[0])
+    now[0] = 114.0
+    s.check(now[0])
+    assert errors == ["system audio could not start, trying again: deadlock detected"]
+    failing[0] = False
+    now[0] = 125.0
+    s.check(now[0])
+    assert len(sessions) == 1 and s.session is sessions[0]
+
+
+def test_catap_loads_before_the_capture_threads():
+    import sys
+
+    from callcoach.sources import load_catap
+
+    load_catap()
+    try:
+        import catap  # noqa: F401
+    except ImportError:
+        return
+    assert "catap.bindings._coreaudio" in sys.modules

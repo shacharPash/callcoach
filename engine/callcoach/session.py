@@ -302,10 +302,11 @@ def live_sources(prep: Prep, emitter: Emitter, log_dir: Path | None = None, *, m
     """The call's audio sources, the microphone always among them, and the audio echo check switch (on unless the
     helper cancels the echo). The live mic goes through CallCoach's own echo canceller, unless Apple's runs."""
     from callcoach.aec import cancel_echo
-    from callcoach.sources import FileSource, MicSource, SystemSource, echo_cancel_wanted
+    from callcoach.sources import FileSource, MicSource, SystemSource, echo_cancel_wanted, load_catap
 
     if prep.replay:
         return [FileSource(Path(prep.replay), realtime=not fast)], lambda: True
+    load_catap()
     on_error = lambda message: emitter.error("capture", message)
     mic = MicSource(on_error=on_error, on_info=lambda kind: emitter.note("mic", source=kind), mode=mic_mode,
                     log_dir=log_dir, echo_cancel=echo_cancel_wanted())

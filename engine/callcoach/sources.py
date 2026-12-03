@@ -305,6 +305,17 @@ class DropoutDetector:
         return found
 
 
+def load_catap() -> None:
+    """Imports catap once, before any capture thread runs. The echo canceller's headphones check imports it from
+    the mic's thread, and two threads importing it at once can fail with a module lock deadlock, which once cost a
+    whole call its other side."""
+    try:
+        import catap  # noqa: F401
+        import catap.bindings._coreaudio  # noqa: F401
+    except Exception:
+        pass
+
+
 def _catap_session(on_buffer):
     from catap import record_system_audio
 
@@ -333,11 +344,20 @@ class SystemSource:
         self._resampler = None
         self._failed = False
         self._broken = False
+        self._reported = False
         self._stopped = False
 
     def start(self, sink: Sink) -> None:
+        """Opens the tap. A tap that cannot open now stays in the call and check() tries it again, so a passing
+        failure at the start does not lose the other side for the whole call."""
         self._sink = sink
-        self._open()
+        try:
+            self._open()
+        except Exception as e:
+            self.session = None
+            self._broken = True
+            self._reported = True
+            self.on_error(f"system audio could not start, trying again: {e}")
         self._last = self.clock()
 
     def _open(self) -> None:
@@ -372,9 +392,12 @@ class SystemSource:
             self._open()
             self._last = self.clock()
             self._broken = False
+            self._reported = False
         except Exception as e:
             self._broken = True
-            self.on_error(f"system audio could not restart: {e}")
+            if not self._reported:
+                self._reported = True
+                self.on_error(f"system audio could not restart: {e}")
 
     def _on_buffer(self, buf, sink: Sink) -> None:
         try:
