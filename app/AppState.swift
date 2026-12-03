@@ -21,7 +21,8 @@ struct PrepDraft: Equatable {
     }
 }
 
-/// "טיוטת מייל" of one call being written, or why it was not; a draft that was written is the call's followup.md.
+/// "טיוטת מייל" or "צור סיכום" of one call being written, or why it was not; what was written is the call's
+/// followup.md or summary.md.
 enum FollowUpJob: Equatable {
     case writing
     case failed(String)
@@ -62,6 +63,11 @@ final class AppState: ObservableObject {
     @Published private(set) var followUps: [String: FollowUpJob] = [:]
     /// Changes each time a draft is written, so the page reads followup.md again.
     @Published private(set) var followUpsWritten = 0
+    /// The summaries being written or that failed, by call folder path. The job belongs to the app, not to the tab
+    /// that started it, so leaving the summary tab or the call page keeps "כותב סיכום…" on until it is done.
+    @Published private(set) var summaries: [String: FollowUpJob] = [:]
+    /// Changes each time a summary is written, so the main window loads the calls again.
+    @Published private(set) var summariesWritten = 0
     /// The call the main window shows when it opens, for a notification he clicked.
     @Published var selectCall: String?
     let accounts: AccountStore
@@ -86,6 +92,7 @@ final class AppState: ObservableObject {
     var runBrief: ((BriefRequest, @escaping (BriefOutcome) -> Void) -> () -> Void)?
     /// Runs the follow-up command for a call folder; the self-check replaces it.
     var runFollowUp: ((URL, @escaping (BriefOutcome) -> Void) -> Void)?
+    var runSummary: ((URL, @escaping (BriefOutcome) -> Void) -> Void)?
     /// Asks for the microphone before a call when macOS has not asked yet, so the prompt never holds up the
     /// first seconds of the call; the self-check replaces it.
     var askMicrophone: (@escaping () -> Void) -> Void = { go in
@@ -528,6 +535,34 @@ final class AppState: ObservableObject {
                 self.followUps[key] = .failed(message)
             }
         }
+    }
+
+    /// Writes the summary of a call in the background, one at a time per call; a failure keeps its message.
+    func writeSummary(_ folder: URL) {
+        let key = folder.path
+        guard summaries[key] != .writing else { return }
+        summaries[key] = .writing
+        let run = runSummary ?? engineSummary
+        run(folder) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .made:
+                self.summaries[key] = nil
+                self.summariesWritten += 1
+            case .failed(let message):
+                self.summaries[key] = .failed(message)
+            }
+        }
+    }
+
+    private func engineSummary(_ folder: URL, _ done: @escaping (BriefOutcome) -> Void) {
+        let made = SummaryJob.run(state: self, folder: folder)
+        guard let run = made.run else {
+            let problem = made.problem ?? ""
+            DispatchQueue.main.async { done(.failed(problem)) }
+            return
+        }
+        run.start("", done: done)
     }
 
     private func engineFollowUp(_ folder: URL, _ done: @escaping (BriefOutcome) -> Void) {
@@ -1241,6 +1276,20 @@ extension SelfCheck {
         followRuns[1].1(.made(path: callFolder.appendingPathComponent("followup.md").path))
         expect(followRuns.count == 2 && state.followUps[callFolder.path] == nil && state.followUpsWritten == written + 1,
                "try again writes the draft", &p)
+
+        var summaryRuns: [(URL, (BriefOutcome) -> Void)] = []
+        state.runSummary = { folder, done in summaryRuns.append((folder, done)) }
+        state.writeSummary(callFolder)
+        state.writeSummary(callFolder)
+        expect(summaryRuns.count == 1 && state.summaries[callFolder.path] == .writing,
+               "a summary being written is not started again", &p)
+        summaryRuns[0].1(.failed("אין חשבון"))
+        expect(state.summaries[callFolder.path] == .failed("אין חשבון"), "a failed summary keeps its message", &p)
+        state.writeSummary(callFolder)
+        let summariesWritten = state.summariesWritten
+        summaryRuns[1].1(.made(path: callFolder.appendingPathComponent("summary.md").path))
+        expect(summaryRuns.count == 2 && state.summaries[callFolder.path] == nil
+               && state.summariesWritten == summariesWritten + 1, "a written summary reloads the calls", &p)
 
         let home = AppAccount(name: "home", kind: .apiKey)
         let work = AppAccount(name: "work", kind: .subscription)

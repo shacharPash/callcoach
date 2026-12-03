@@ -274,6 +274,7 @@ struct MainView: View {
         .onChange(of: audio, initial: true) { _, file in player.open(file) }
         .onChange(of: Self.playbackOff(state), initial: true) { _, off in player.locked = off }
         .onChange(of: state.model.phase) { _, _ in reload() }
+        .onChange(of: state.summariesWritten) { _, _ in reload() }
         .onChange(of: state.model.summary) { _, summary in
             reload()
             if let summary { selected = URL(fileURLWithPath: summary.path).deletingLastPathComponent().lastPathComponent }

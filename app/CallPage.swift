@@ -358,11 +358,11 @@ struct CallPage: View {
                 DirectedText(L("המודל לא ענה בסוף השיחה, אז הסיכום הזה נכתב מקומית.",
                                "The model did not answer at the end of the call, so this summary was written locally."),
                              size: 12).foregroundStyle(.secondary).padding(.top, 8)
-                SummaryMaker(call: call, state: state, title: L("צור סיכום מלא", "Write a full summary"), done: renamed)
+                SummaryMaker(call: call, state: state, title: L("צור סיכום מלא", "Write a full summary"))
             }
         } else {
             Text(L("לשיחה הזאת אין סיכום.", "This call has no summary.")).foregroundStyle(.secondary).padding(.top, 8)
-            SummaryMaker(call: call, state: state, done: renamed)
+            SummaryMaker(call: call, state: state)
             Spacer()
         }
     }
@@ -542,43 +542,27 @@ enum SummaryJob {
 }
 
 /// The summary tab of a call with no summary: "צור סיכום", then "כותב סיכום…", then the page reloads with the summary
-/// or shows why it was not written. Off during a call.
+/// or shows why it was not written. Off during a call. The job is the app's (AppState.writeSummary), so the spinner is
+/// still there after the tab or the page was left and opened again.
 struct SummaryMaker: View {
     let call: CallEntry
     @ObservedObject var state: AppState
     var title = L("צור סיכום", "Write a summary")
-    var done: () -> Void = {}
-    @ViewState private var writing = false
-    @ViewState private var failure: String?
 
     var body: some View {
+        let job = state.summaries[call.folder.path]
         VStack(alignment: .leading, spacing: 8) {
-            if writing {
+            if job == .writing {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(L("כותב סיכום…", "Writing a summary…")).foregroundStyle(.secondary)
                 }
             } else {
-                Button(title, action: make).disabled(state.inCall)
+                Button(title) { state.writeSummary(call.folder) }.disabled(state.inCall)
             }
-            if let failure { DirectedText(failure, size: 12).foregroundStyle(.orange) }
+            if case .failed(let message) = job { DirectedText(message, size: 12).foregroundStyle(.orange) }
         }
         .padding(.vertical, 4)
-    }
-
-    private func make() {
-        failure = nil
-        let made = SummaryJob.run(state: state, folder: call.folder)
-        guard let run = made.run else {
-            failure = made.problem
-            return
-        }
-        writing = true
-        run.start("") { outcome in
-            writing = false
-            if case .failed(let message) = outcome { failure = message }
-            done()
-        }
     }
 }
 

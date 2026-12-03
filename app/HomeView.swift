@@ -274,7 +274,7 @@ struct HomeView: View {
                 if finals.improving(call.folder) { ImprovingLabel(text: FinalWatch.rowText, size: 11) }
             }
             if Self.needsSummary(call) {
-                SummaryMaker(call: call, state: state, done: actions.reload).controlSize(.small)
+                SummaryMaker(call: call, state: state).controlSize(.small)
             }
             Spacer(minLength: 0)
         }
