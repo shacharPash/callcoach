@@ -679,6 +679,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.removeAllItems()
         menu.userInterfaceLayoutDirection = LanguageStore.shared.lang == .he ? .rightToLeft : .leftToRight
         let model = state.model
+        let open = item(Self.appTitle, #selector(openMain))
+        open.image = Self.icon(.none)
+        menu.addItem(open)
+        menu.addItem(.separator())
         menu.addItem(info(Self.statusLine(model, starting: state.starting)))
         menu.addItem(.separator())
         if update != nil {
@@ -726,7 +730,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             menu.addItem(item(Self.withHotkey(L("הכן תדריך…", "Prepare a brief…"), Actions.prepare), #selector(openPrep),
                               MenuSymbol.prepare))
         }
-        menu.addItem(item(Self.withHotkey(Actions.open.label, Actions.open), #selector(openMain), MenuSymbol.open))
         menu.addItem(.separator())
         menu.addItem(check(Self.autoRecordTitle, on: Settings.autoRecord(state.defaults), #selector(toggleAutoRecordFromMenu),
                            MenuSymbol.autoRecord))
@@ -769,6 +772,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     static func withHotkey(_ title: String, _ action: AppAction) -> String { "\(title)    \(action.hotkey)" }
+
+    /// The first row of the menu: the app's name, which opens the main window, as Speak to Paste's menu starts.
+    static var appTitle: String { withHotkey("CallCoach", Actions.open) }
 
     static var bringHereTitle: String { L("הבא את הפאנל לכאן", "Bring the panel here") }
 
@@ -827,7 +833,6 @@ enum MenuSymbol {
     static let start = "mic.fill"
     static let record = "record.circle"
     static let prepare = "doc.text"
-    static let open = "macwindow"
     static let settings = "gearshape"
     static let quit = "power"
     static let ask = "questionmark.bubble"
@@ -849,7 +854,7 @@ enum MenuSymbol {
     static let update = "arrow.down.circle"
     static let checkUpdates = "arrow.triangle.2.circlepath"
 
-    static let all = [start, record, prepare, open, settings, quit, ask, termsNow, screen, context, pause, resume, copy,
+    static let all = [start, record, prepare, settings, quit, ask, termsNow, screen, context, pause, resume, copy,
                       mark, hide, show, bringHere, stop, stopSummary, coach, autoRecord, openAtLogin, update, checkUpdates]
 }
 
@@ -897,6 +902,7 @@ extension SelfCheck {
         store.lang = .he
         expect(AppDelegate.statusLine(CallModel()) == "מוכן לשיחה", "Hebrew status line", &p)
         expect(AppDelegate.bringHereTitle == "הבא את הפאנל לכאן", "bring the panel here", &p)
+        expect(AppDelegate.appTitle == "CallCoach    \u{200F}\u{200E}⌃⌥O", "the menu starts with the app's name and its keys", &p)
         expect(AppDelegate.autoRecordTitle == "הקלט שיחות אוטומטית" && AppDelegate.openAtLoginTitle == "פתח בכניסה למחשב",
                "the two switches in Hebrew", &p)
         store.lang = .en
