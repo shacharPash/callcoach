@@ -774,7 +774,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     static func withHotkey(_ title: String, _ action: AppAction) -> String { "\(title)    \(action.hotkey)" }
 
     /// The first row of the menu: the app's name, which opens the main window, as Speak to Paste's menu starts.
-    static var appTitle: String { withHotkey("CallCoach", Actions.open) }
+    static let appTitle = "CallCoach"
 
     static var bringHereTitle: String { L("הבא את הפאנל לכאן", "Bring the panel here") }
 
@@ -902,7 +902,7 @@ extension SelfCheck {
         store.lang = .he
         expect(AppDelegate.statusLine(CallModel()) == "מוכן לשיחה", "Hebrew status line", &p)
         expect(AppDelegate.bringHereTitle == "הבא את הפאנל לכאן", "bring the panel here", &p)
-        expect(AppDelegate.appTitle == "CallCoach    \u{200F}\u{200E}⌃⌥O", "the menu starts with the app's name and its keys", &p)
+        expect(AppDelegate.appTitle == "CallCoach", "the menu starts with the app's name", &p)
         expect(AppDelegate.autoRecordTitle == "הקלט שיחות אוטומטית" && AppDelegate.openAtLoginTitle == "פתח בכניסה למחשב",
                "the two switches in Hebrew", &p)
         store.lang = .en
