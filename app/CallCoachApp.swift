@@ -147,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     let speed: Double
     var state: AppState!
     var statusItem: NSStatusItem!
+    let statusMenu = NSMenu()
     var mainWindow: WindowHost?
     var contextWindow: WindowHost?
     var panel: PanelController?
@@ -669,17 +670,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             UserDefaults.standard.set(Self.menuBarPosition, forKey: key)
         }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = Self.icon(.none)
-        let menu = NSMenu()
-        menu.delegate = self
-        statusItem.menu = menu
+        if let button = statusItem.button {
+            button.image = Self.icon(.none)
+            button.target = self
+            button.action = #selector(showStatusMenu)
+            button.sendAction(on: [.leftMouseDown, .rightMouseUp])
+        }
     }
 
-    /// The menu is built again each time it opens, so it follows the call, the briefs and the language. Out of a call
-    /// it follows the start area of the main window.
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === statusItem.menu else { return }
-        fill(menu)
+    /// Rebuilds and pops up the menu directly from the status bar button instead of `statusItem.menu`: on macOS,
+    /// an inactive `.regular` app (main window open or minimized behind another app) can present `statusItem.menu`
+    /// off-screen, while `popUp` always shows on screen without stealing focus from other apps.
+    @objc func showStatusMenu() {
+        guard let button = statusItem.button else { return }
+        fill(statusMenu)
+        button.highlight(true)
+        statusMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 10), in: button)
+        button.highlight(false)
     }
 
     func fill(_ menu: NSMenu) {
