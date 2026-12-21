@@ -686,7 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.userInterfaceLayoutDirection = LanguageStore.shared.lang == .he ? .rightToLeft : .leftToRight
         let model = state.model
         let open = item(Self.appTitle, #selector(openMain))
-        open.image = Self.icon(.none)
+        setMenuImage(open, Self.icon(.none))
         menu.addItem(open)
         menu.addItem(.separator())
         menu.addItem(info(Self.statusLine(model, starting: state.starting)))
@@ -746,7 +746,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: L("יציאה מ-CallCoach", "Quit CallCoach"), action: #selector(NSApplication.terminate(_:)),
                                 keyEquivalent: "q")
-        quit.image = NSImage(systemSymbolName: MenuSymbol.quit, accessibilityDescription: nil)
+        setMenuImage(quit, NSImage(systemSymbolName: MenuSymbol.quit, accessibilityDescription: nil))
     }
 
     /// The items of the menu in a call, in order. The coach items are there only while the coach is on. The stop has
@@ -802,8 +802,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private func item(_ title: String, _ action: Selector?, _ symbol: String? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
-        if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+        if let symbol { setMenuImage(item, NSImage(systemSymbolName: symbol, accessibilityDescription: nil)) }
         return item
+    }
+
+    /// On macOS 27+, AppKit hides `NSMenuItem.image` by default unless `preferredImageVisibility` is `.visible`.
+    private func setMenuImage(_ item: NSMenuItem, _ image: NSImage?) {
+        item.image = image
+        if image != nil {
+            if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }
+        }
     }
 }
 
