@@ -185,8 +185,8 @@ struct GeneralSettings: View {
             .pickerStyle(.segmented)
             Toggle(L("תמיד ב-Dock", "Always in the Dock"), isOn: $dock)
                 .onChange(of: dock) { _, on in Settings.setAlwaysInDock(on) }
-            Text(L("כשזה כבוי, האייקון ב-Dock מופיע רק כשחלון פתוח. לחיצה עליו פותחת את החלון הראשי, וגם \(Actions.open.hotkey) פותח אותו.",
-                   "When this is off, the Dock icon shows only while a window is open. A click on it opens the main window, and so does \(Actions.open.hotkey)."))
+            Text(L("כשזה כבוי, CallCoach נשאר רק בסרגל העליון. פותחים את החלון הראשי מהתפריט שלו או עם \(Actions.open.hotkey).",
+                   "When this is off, CallCoach stays only in the menu bar. Open the main window from its menu or with \(Actions.open.hotkey)."))
                 .font(.caption).foregroundStyle(.secondary)
             LabeledContent(L("צילום חלון השיחה", "Call window shots")) {
                 if screen {

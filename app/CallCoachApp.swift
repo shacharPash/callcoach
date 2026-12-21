@@ -116,11 +116,9 @@ final class WindowHost: NSObject, NSWindowDelegate {
         window.center()
     }
 
-    /// A window gives the app a Dock icon until the last window closes; see `AppDelegate.updateDock`.
     /// Unhides the app, restores a minimized window, and activates over other apps so opening from the menu bar
     /// always brings the window to the front.
     func show(activate: Bool = true) {
-        NSApp.setActivationPolicy(.regular)
         if activate {
             if NSApp.isHidden { NSApp.unhide(nil) }
             if window.isMiniaturized { window.deminiaturize(nil) }
@@ -147,7 +145,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     let speed: Double
     var state: AppState!
     var statusItem: NSStatusItem!
-    let statusMenu = NSMenu()
     var mainWindow: WindowHost?
     var contextWindow: WindowHost?
     var panel: PanelController?
@@ -521,9 +518,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
-    /// With "תמיד ב-Dock" off, the Dock icon stays only while a window is open, as in CallRec.
+    /// With "תמיד ב-Dock" off, the app stays `.accessory` like CallRec and Speak to Paste so the menu bar dropdown
+    /// always opens on screen even while a window is open or minimized behind another app.
     static func dockPolicy(windowOpen: Bool, always: Bool) -> NSApplication.ActivationPolicy {
-        windowOpen || always ? .regular : .accessory
+        always ? .regular : .accessory
     }
 
     func updateDock() {
@@ -670,23 +668,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             UserDefaults.standard.set(Self.menuBarPosition, forKey: key)
         }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem.button {
-            button.image = Self.icon(.none)
-            button.target = self
-            button.action = #selector(showStatusMenu)
-            button.sendAction(on: [.leftMouseDown, .rightMouseUp])
-        }
+        statusItem.button?.image = Self.icon(.none)
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
     }
 
-    /// Rebuilds and pops up the menu directly from the status bar button instead of `statusItem.menu`: on macOS,
-    /// an inactive `.regular` app (main window open or minimized behind another app) can present `statusItem.menu`
-    /// off-screen, while `popUp` always shows on screen without stealing focus from other apps.
-    @objc func showStatusMenu() {
-        guard let button = statusItem.button else { return }
-        fill(statusMenu)
-        button.highlight(true)
-        statusMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 10), in: button)
-        button.highlight(false)
+    /// The menu is built again each time it opens, so it follows the call, the briefs and the language. Out of a call
+    /// it follows the start area of the main window.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
+        fill(menu)
     }
 
     func fill(_ menu: NSMenu) {
@@ -943,7 +935,7 @@ extension SelfCheck {
         expect(AppDelegate.statusLine(paused) == "שיחה פעילה · מקליט, ההקלטה מושהית" && AppDelegate.pauseTitle(paused) == "המשך להקליט",
                "the menu while paused", &p)
         expect(AppDelegate.dockPolicy(windowOpen: false, always: false) == .accessory
-               && AppDelegate.dockPolicy(windowOpen: true, always: false) == .regular
+               && AppDelegate.dockPolicy(windowOpen: true, always: false) == .accessory
                && AppDelegate.dockPolicy(windowOpen: false, always: true) == .regular, "the Dock icon", &p)
         let made = AppDelegate.summaryNote(SummaryReady(ok: true, path: "/c/summary.md", message: ""), callTitle: "שיחה עם Acme")
         expect(made == ("הסיכום מוכן", "שיחה עם Acme"), "the summary notification \(made)", &p)
