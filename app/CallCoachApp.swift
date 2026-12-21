@@ -117,12 +117,18 @@ final class WindowHost: NSObject, NSWindowDelegate {
     }
 
     /// A window gives the app a Dock icon until the last window closes; see `AppDelegate.updateDock`.
+    /// Unhides the app, restores a minimized window, and activates over other apps so opening from the menu bar
+    /// always brings the window to the front.
     func show(activate: Bool = true) {
         NSApp.setActivationPolicy(.regular)
         if activate {
-            NSApp.activate()
+            if NSApp.isHidden { NSApp.unhide(nil) }
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
         } else {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.orderFrontRegardless()
         }
     }
@@ -240,6 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let host = WindowHost(title: "CallCoach", size: NSSize(width: 960, height: 680),
                                   content: MainView(state: state, actions: actions, player: player))
             host.window.setFrameAutosaveName("CallCoachMain")
+            host.window.collectionBehavior.insert(.moveToActiveSpace)
             host.onClose = { [weak self] in
                 player.open(nil)
                 self?.mainWindow = nil
@@ -390,7 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if !Updater.onMain(Paths.root) { return alert(Updater.branchText(Paths.root)) }
         if Updater.localChanges(Paths.root) { return alert(Updater.changesText(Paths.root)) }
         let text = Updater.confirmText(update)
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         let ask = NSAlert()
         ask.messageText = text.title
         ask.informativeText = text.body
@@ -539,7 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     func alert(_ message: String) {
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = message
         alert.window.sharingType = WindowHost.sharing
